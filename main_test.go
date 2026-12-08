@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -599,5 +600,46 @@ func TestUnlockForceKeepsOtherAgeFiles(t *testing.T) {
 	}
 	if !bytes.Equal(mustRead(t, victim), before) {
 		t.Fatal("other .age file replaced")
+	}
+}
+
+func TestRestoredPerm(t *testing.T) {
+	cases := map[int64]fs.FileMode{
+		0o640:  0o640,
+		0o600:  0o600,
+		0o755:  0o755,
+		0o777:  0o755,
+		0o666:  0o644,
+		0o4777: 0o755, // setuid
+		0o2775: 0o755, // setgid
+		0o1777: 0o755, // sticky
+		0:      0o600,
+		0o044:  0o644,
+		0o400:  0o400,
+	}
+	for in, want := range cases {
+		if got := restoredPerm(in); got != want {
+			t.Errorf("restoredPerm(%#o) = %#o, want %#o", in, got, want)
+		}
+	}
+}
+
+func TestUnlockMasksCraftedMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no unix permissions")
+	}
+	id, _ := testKeys(t)
+	out := t.TempDir()
+	src := craftAge(t, t.TempDir(), id.Recipient(),
+		tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: "x", Mode: 0o6777}, []byte("x")})
+	if _, err := unlockFile(src, out, []age.Identity{id}, false); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(filepath.Join(out, "x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode() != 0o755 {
+		t.Errorf("mode %v, want -rwxr-xr-x", fi.Mode())
 	}
 }
