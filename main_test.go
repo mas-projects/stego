@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"crypto/rand"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -397,5 +398,120 @@ func TestReadHeader(t *testing.T) {
 	}
 	if hdr.Name != "a.bin" || hdr.Size != 4 {
 		t.Errorf("got %q size %d, want a.bin size 4", hdr.Name, hdr.Size)
+	}
+}
+
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks not available: %v", err)
+	}
+}
+
+func TestUnlockRefusesSymlinkEscape(t *testing.T) {
+	id, _ := testKeys(t)
+	rcpt := id.Recipient()
+	reg := func(name string) tarEntry {
+		return tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: name}, []byte("pwned")}
+	}
+	cases := map[string]func(out, outside string){
+		"absolute link": func(out, outside string) { symlink(t, outside, filepath.Join(out, "sub")) },
+		"relative link": func(out, outside string) { symlink(t, "..", filepath.Join(out, "sub")) },
+		"link in nested dir": func(out, outside string) {
+			os.Mkdir(filepath.Join(out, "a"), 0o700)
+			symlink(t, outside, filepath.Join(out, "a", "sub"))
+		},
+	}
+	names := map[string]string{
+		"absolute link":      "sub/x",
+		"relative link":      "sub/x",
+		"link in nested dir": "a/sub/x",
+	}
+	for name, setup := range cases {
+		for _, defaultOut := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/default out %v", name, defaultOut), func(t *testing.T) {
+				base := t.TempDir()
+				out := filepath.Join(base, "out")
+				outside := filepath.Join(base, "outside")
+				for _, d := range []string{out, outside} {
+					if err := os.Mkdir(d, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				setup(out, outside)
+				// Default output folder: the crafted file sits in the
+				// folder it is decrypted into (e.g. a synced folder).
+				srcDir := t.TempDir()
+				if defaultOut {
+					srcDir = out
+				}
+				src := craftAge(t, srcDir, rcpt, reg(names[name]))
+				if _, err := unlockFile(src, out, []age.Identity{id}, true); err == nil {
+					t.Fatal("write through an escaping symlink accepted")
+				}
+				assertEmpty(t, outside)
+				if _, err := os.Stat(filepath.Join(base, "x")); err == nil {
+					t.Error("file written outside the output folder")
+				}
+				assertNoTemp(t, base)
+			})
+		}
+	}
+}
+
+func TestUnlockForceReplacesSymlinkNotTarget(t *testing.T) {
+	id, _ := testKeys(t)
+	base := t.TempDir()
+	out := filepath.Join(base, "out")
+	os.Mkdir(out, 0o700)
+	target := filepath.Join(base, "target")
+	writeFile(t, target, []byte("orig"), 0o600, time.Now())
+	symlink(t, target, filepath.Join(out, "x"))
+	src := craftAge(t, t.TempDir(), id.Recipient(),
+		tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: "x"}, []byte("new")})
+
+	if _, err := unlockFile(src, out, []age.Identity{id}, false); err == nil {
+		t.Fatal("existing symlink overwritten without -force")
+	}
+	if _, err := unlockFile(src, out, []age.Identity{id}, true); err != nil {
+		t.Fatalf("-force: %v", err)
+	}
+	if got := string(mustRead(t, target)); got != "orig" {
+		t.Errorf("symlink target changed: %q", got)
+	}
+	fi, err := os.Lstat(filepath.Join(out, "x"))
+	if err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("symlink not replaced by a regular file: %v %v", fi, err)
+	}
+	if got := string(mustRead(t, filepath.Join(out, "x"))); got != "new" {
+		t.Errorf("got %q, want new", got)
+	}
+}
+
+func TestUnlockAllowsSymlinkInsideOutput(t *testing.T) {
+	id, _ := testKeys(t)
+	out := t.TempDir()
+	os.Mkdir(filepath.Join(out, "real"), 0o700)
+	symlink(t, "real", filepath.Join(out, "alias"))
+	src := craftAge(t, t.TempDir(), id.Recipient(),
+		tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: "alias/x"}, []byte("ok")})
+
+	if _, err := unlockFile(src, out, []age.Identity{id}, false); err != nil {
+		t.Fatalf("symlink inside the output folder refused: %v", err)
+	}
+	if got := string(mustRead(t, filepath.Join(out, "real", "x"))); got != "ok" {
+		t.Errorf("got %q, want ok", got)
+	}
+}
+
+func TestUnlockCreatesOutputFolder(t *testing.T) {
+	id, pub := testKeys(t)
+	src := lockOne(t, pub, []byte("ciao"))
+	out := filepath.Join(t.TempDir(), "new", "out")
+	if _, err := unlockFile(src, out, []age.Identity{id}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(mustRead(t, filepath.Join(out, "a.bin"))); got != "ciao" {
+		t.Errorf("got %q", got)
 	}
 }
