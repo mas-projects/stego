@@ -23,7 +23,7 @@ func TestLockFileRefusesSymlinkSwap(t *testing.T) {
 	link := filepath.Join(dir, "a.txt")
 	symlink(t, secret, link)
 
-	if _, err := lockFile(lockJob{src: link, dir: dir, rel: "a.txt"}, rcpt, false); err == nil {
+	if _, err := lockFile(lockJob{src: link, dir: dir, rel: "a.txt"}, rcpt, lockOpts{}); err == nil {
 		t.Fatal("symlink followed")
 	}
 	if n := len(ageFiles(t, dir)); n != 0 {
@@ -58,7 +58,7 @@ func TestLockFileRefusesSymlinkSwapBeforeOpen(t *testing.T) {
 	}
 	defer func() { testHookBeforeOpen = func(string) {} }()
 
-	if _, err := lockFile(lockJob{src: p, dir: dir, rel: "a.txt"}, rcpt, false); err == nil {
+	if _, err := lockFile(lockJob{src: p, dir: dir, rel: "a.txt"}, rcpt, lockOpts{}); err == nil {
 		t.Fatal("symlink swapped in before open was followed")
 	}
 	if n := len(ageFiles(t, dir)); n != 0 {
@@ -98,7 +98,7 @@ func TestLockKeepsOriginalReplacedDuringEncryption(t *testing.T) {
 			testHookBeforeRemove = func(path string) { swap(t, path) }
 			defer func() { testHookBeforeRemove = func(string) {} }()
 
-			_, err := lockFile(lockJob{src: p, dir: dir, rel: "a.txt"}, rcpt, false)
+			_, err := lockFile(lockJob{src: p, dir: dir, rel: "a.txt"}, rcpt, lockOpts{})
 			if err == nil || !strings.Contains(err.Error(), "NOT deleted") {
 				t.Fatalf("replaced path deleted: %v", err)
 			}
