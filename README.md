@@ -13,7 +13,7 @@ stego non inventa nulla: usa la libreria **age** di Filippo Valsorda (ex respons
 | Chiavi | Ibride post-quantum ML-KEM-768 + X25519 (`age1pq1…`): i file restano al sicuro anche da un futuro computer quantistico |
 | Cifratura file | ChaCha20-Poly1305, a blocchi da 64 KiB autenticati (costruzione STREAM) |
 | Integrità | Ogni blocco è autenticato; manomissioni e troncamenti vengono rilevati |
-| Chiave privata | Protetta da passphrase con scrypt |
+| Chiave privata | Protetta da passphrase con scrypt (costo 2^20: circa 1 GiB di RAM e qualche secondo a ogni `unlock`/`ls`, per rendere lentissimo indovinare la passphrase se `stego.key` viene rubato) |
 | Nomi dei file | Cifrati: su disco solo nomi casuali da 128 bit (`k3jq….age`) |
 | Sottocartelle | Appiattite: anche la struttura delle cartelle è cifrata |
 
