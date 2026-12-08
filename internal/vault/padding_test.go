@@ -1,4 +1,4 @@
-package main
+package vault
 
 import (
 	"bufio"
@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"github.com/mas-projects/stego/internal/keys"
+	"github.com/mas-projects/stego/internal/testutil"
 )
 
 func TestPadme(t *testing.T) {
@@ -51,28 +53,35 @@ func decryptedLen(t *testing.T, id age.Identity, path string) int64 {
 	return n
 }
 
-func lockSize(t *testing.T, pub string, size int, extra ...string) string {
+// lockSize encrypts a random file of size bytes (keeping it) and returns
+// the .age path.
+func lockSize(t *testing.T, pub string, size int, opts LockOpts) string {
 	t.Helper()
+	rcpt, err := keys.LoadRecipient(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "a.bin"), randomBytes(t, size), 0o600, time.Now())
-	captureOutput(t, func() {
-		if err := cmdLock(append(append([]string{"-k", pub, "-keep"}, extra...), dir)); err != nil {
-			t.Fatal(err)
-		}
-	})
-	return ageFiles(t, dir)[0]
+	src := filepath.Join(dir, "a.bin")
+	testutil.WriteFile(t, src, testutil.RandomBytes(t, size), 0o600, time.Now())
+	opts.Keep = true
+	out, err := LockFile(Job{Src: src, Dir: dir, Rel: "a.bin"}, rcpt, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func TestLockPadsBySize(t *testing.T) {
-	id, pub := testKeys(t)
+	id, pub := testutil.TestKeys(t)
 	size := func(p string) int64 { fi, _ := os.Stat(p); return fi.Size() }
 
 	// Close sizes become indistinguishable; without padding they are not.
-	a, b := lockSize(t, pub, 100_000), lockSize(t, pub, 100_900)
+	a, b := lockSize(t, pub, 100_000, LockOpts{}), lockSize(t, pub, 100_900, LockOpts{})
 	if size(a) != size(b) {
 		t.Errorf("padded sizes differ: %d vs %d", size(a), size(b))
 	}
-	na, nb := lockSize(t, pub, 100_000, "-no-pad"), lockSize(t, pub, 100_900, "-no-pad")
+	na, nb := lockSize(t, pub, 100_000, LockOpts{NoPad: true}), lockSize(t, pub, 100_900, LockOpts{NoPad: true})
 	if size(na) == size(nb) {
 		t.Error("-no-pad: sizes equal, padding still applied")
 	}

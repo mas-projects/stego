@@ -10,6 +10,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/mas-projects/stego/internal/testutil"
+	"github.com/mas-projects/stego/internal/vault"
 )
 
 // TestInterruptRemovesPlaintextTemp runs the real binary, interrupts unlock
@@ -23,9 +26,9 @@ func TestInterruptRemovesPlaintextTemp(t *testing.T) {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 
-	id, pub := testKeys(t)
-	key := writeTestKey(t, id, "test passphrase")
-	pf := writePassFile(t, "test passphrase\n")
+	id, pub := testutil.TestKeys(t)
+	key := testutil.WriteTestKey(t, id, "test passphrase")
+	pf := testutil.WritePassFile(t, "test passphrase\n")
 	dir := t.TempDir()
 	big := filepath.Join(dir, "big.bin")
 	f, err := os.Create(big)
@@ -59,14 +62,14 @@ func TestInterruptRemovesPlaintextTemp(t *testing.T) {
 			if !errors.As(err, &ee) || ee.ExitCode() != tc.code {
 				t.Errorf("exit: %v, want code %d", err, tc.code)
 			}
-			assertEmpty(t, out)
+			testutil.AssertEmpty(t, out)
 		})
 	}
 }
 
 func waitForTemp(dir string, timeout time.Duration) bool {
 	for end := time.Now().Add(timeout); time.Now().Before(end); time.Sleep(time.Millisecond) {
-		if m, _ := filepath.Glob(filepath.Join(dir, TmpPrefix+"*")); len(m) > 0 {
+		if m, _ := filepath.Glob(filepath.Join(dir, vault.TmpPrefix+"*")); len(m) > 0 {
 			return true
 		}
 	}

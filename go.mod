@@ -1,4 +1,4 @@
-module stego
+module github.com/mas-projects/stego
 
 go 1.26.0
 

@@ -1,11 +1,11 @@
-package main
+package ui
 
 import (
 	"errors"
-	"io"
-	"os"
 	"strings"
 	"testing"
+
+	"github.com/mas-projects/stego/internal/testutil"
 )
 
 func TestSafe(t *testing.T) {
@@ -33,45 +33,14 @@ func TestSafe(t *testing.T) {
 	}
 }
 
-// captureOutput runs f with stdout and stderr redirected and returns both.
-func captureOutput(t *testing.T, f func()) string {
-	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldOut, oldErr := os.Stdout, os.Stderr
-	os.Stdout, os.Stderr = w, w
-	done := make(chan string)
-	go func() {
-		b, _ := io.ReadAll(r)
-		done <- string(b)
-	}()
-	defer func() { os.Stdout, os.Stderr = oldOut, oldErr }()
-	f()
-	w.Close()
-	os.Stdout, os.Stderr = oldOut, oldErr
-	return <-done
-}
-
-// evilName contains OSC 52 (clipboard write), a screen clear and a bidi override.
-const evilName = "\x1b]52;c;cHduZWQ=\x07\x1b[2J\u202Eevil"
-
-func assertNoEscapes(t *testing.T, out string) {
-	t.Helper()
-	if strings.ContainsAny(out, "\x1b\x07\u202E") {
-		t.Errorf("raw control sequence reached the terminal: %q", out)
-	}
-}
-
 func TestOutputHelpersSanitise(t *testing.T) {
-	out := captureOutput(t, func() {
-		OKLine(G.Lock, evilName, evilName)
-		FailLine(evilName, errors.New(evilName))
-		SkipLine(evilName, evilName)
-		WarnLine("%s: %v", evilName, errors.New(evilName))
+	out := testutil.CaptureOutput(t, func() {
+		OKLine(G.Lock, testutil.EvilName, testutil.EvilName)
+		FailLine(testutil.EvilName, errors.New(testutil.EvilName))
+		SkipLine(testutil.EvilName, testutil.EvilName)
+		WarnLine("%s: %v", testutil.EvilName, errors.New(testutil.EvilName))
 	})
-	assertNoEscapes(t, out)
+	testutil.AssertNoEscapes(t, out)
 	if !strings.Contains(out, `\x1b]52`) {
 		t.Errorf("escaped name not shown: %q", out)
 	}
@@ -85,7 +54,7 @@ func TestSummaryLine(t *testing.T) {
 			"\n1 file(s) decrypted " + G.Dot + " 3 failed\n": func() { Summary("decrypted", 1, 3) },
 		}
 		for want, f := range cases {
-			if got := captureOutput(t, f); got != want {
+			if got := testutil.CaptureOutput(t, f); got != want {
 				t.Errorf("got %q, want %q", got, want)
 			}
 		}

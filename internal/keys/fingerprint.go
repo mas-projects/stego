@@ -1,11 +1,10 @@
-package main
+package keys
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"filippo.io/age"
@@ -18,10 +17,7 @@ import (
 // lock prints it so a replaced stego.pub is noticed, and refuses to run when
 // it differs from the expected one (-expect or STEGO_EXPECT).
 
-const (
-	fpBytes   = 10
-	envExpect = "STEGO_EXPECT"
-)
+const fpBytes = 10
 
 func Fingerprint(r age.Recipient) string {
 	s, ok := r.(fmt.Stringer)
@@ -57,17 +53,6 @@ func Describe(ids []age.Identity) []IDInfo {
 	return out
 }
 
-// showIdentities prints the fingerprint of each private key in use.
-func showIdentities(ids []age.Identity) {
-	for _, k := range Describe(ids) {
-		note := ""
-		if k.Classic {
-			note = "old X25519 key, not post-quantum: use it only to read old files"
-		}
-		keyLine(k.FP, note)
-	}
-}
-
 // normalizeFingerprint accepts any case and "-", ":" or spaces as separators.
 func normalizeFingerprint(s string) (string, error) {
 	s = strings.ToLower(strings.NewReplacer("-", "", ":", "", " ", "").Replace(s))
@@ -93,18 +78,4 @@ func CheckExpected(r age.Recipient, expect string) error {
 			" does not match the expected one: stego.pub may have been replaced, nothing encrypted")
 	}
 	return nil
-}
-
-func expectedFingerprint(flagValue string) string {
-	if flagValue != "" {
-		return flagValue
-	}
-	return os.Getenv(envExpect)
-}
-
-func keyLine(fp, note string) {
-	if note != "" {
-		note = " " + Dim("("+note+")")
-	}
-	fmt.Printf("%s key %s%s\n", G.Key, Cyan(fp), note)
 }

@@ -1,13 +1,12 @@
-package main
+package vault
 
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 
 	"filippo.io/age"
+	"github.com/mas-projects/stego/internal/testutil"
 )
 
 func TestRemoveTemps(t *testing.T) {
@@ -43,8 +42,8 @@ func TestRemoveTemps(t *testing.T) {
 }
 
 func TestTempTrackedOnlyWhileLive(t *testing.T) {
-	id, pub := testKeys(t)
-	src := lockOne(t, pub, []byte("ciao"))
+	id, pub := testutil.TestKeys(t)
+	src := lockSize(t, pub, 4, LockOpts{})
 	if _, err := UnlockFile(src, t.TempDir(), nil, false); err == nil {
 		t.Fatal("unlock without identities succeeded")
 	}
@@ -53,38 +52,5 @@ func TestTempTrackedOnlyWhileLive(t *testing.T) {
 	}
 	if n := len(temps.rm); n != 0 {
 		t.Errorf("%d temp cleanups still registered after lock/unlock", n)
-	}
-}
-
-func TestLeftoverTempWarning(t *testing.T) {
-	id, pub := testKeys(t)
-	dir := t.TempDir()
-	left := filepath.Join(dir, TmpPrefix+"abc")
-	writeFile(t, left, []byte("plaintext"), 0o600, time.Now())
-	writeFile(t, filepath.Join(dir, "a.txt"), []byte("ciao"), 0o600, time.Now())
-
-	out := captureOutput(t, func() {
-		if err := cmdLock([]string{"-k", pub, dir}); err != nil {
-			t.Errorf("lock: %v", err)
-		}
-	})
-	if !strings.Contains(out, "may contain plaintext") {
-		t.Errorf("lock did not warn about the leftover temp file:\n%s", out)
-	}
-	if got := string(mustRead(t, left)); got != "plaintext" {
-		t.Error("leftover temp file changed or encrypted")
-	}
-
-	key := writeTestKey(t, id, "test passphrase")
-	pf := writePassFile(t, "test passphrase\n")
-	for _, cmd := range []func([]string) error{cmdLs, cmdUnlock} {
-		out := captureOutput(t, func() {
-			if err := cmd([]string{"-k", key, "-passphrase-file", pf, dir}); err != nil {
-				t.Errorf("%v", err)
-			}
-		})
-		if !strings.Contains(out, "may contain plaintext") {
-			t.Errorf("no leftover warning:\n%s", out)
-		}
 	}
 }

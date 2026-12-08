@@ -1,4 +1,6 @@
-package main
+// Package ui prints stego's output: emoji and colours when the terminal
+// supports them, plain text otherwise, and sanitises untrusted text.
+package ui
 
 import (
 	"fmt"
@@ -33,6 +35,9 @@ var PlainGlyphs = GlyphSet{
 	Key: "[key]", Dry: "[dry]", File: "[file]", OK: "[ok]", Pass: "[pass]",
 	Arrow: "->", Back: "<-", Dot: "-",
 }
+
+// Version is shown in the banner; the command sets it at startup.
+var Version = "dev"
 
 var (
 	G        = PlainGlyphs
@@ -84,7 +89,7 @@ func Dim(s string) string    { return paint("2", s) }
 func Bold(s string) string   { return paint("1", s) }
 
 func Banner(cmd string) {
-	fmt.Printf("%s %s %s %s\n", G.Dino, Bold("stego "+version), Dim(G.Dot), Cyan(cmd))
+	fmt.Printf("%s %s %s %s\n", G.Dino, Bold("stego "+Version), Dim(G.Dot), Cyan(cmd))
 }
 
 // unsafeRune reports runes that can drive or mislead a terminal:

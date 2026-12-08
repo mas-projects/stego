@@ -26,16 +26,16 @@ Serve Go 1.26 o superiore (`brew install go`).
 ```
 cd stego
 go mod download      # dipendenze verificate con go.sum
-go build -o stego .
+go build -o stego ./cmd/stego
 ```
 
 Binari per gli altri dispositivi, compilati dal Mac:
 
 ```
-GOOS=windows GOARCH=amd64 go build -o stego.exe .
-GOOS=darwin  GOARCH=arm64 go build -o stego-mac .
-GOOS=android GOARCH=arm64 go build -o stego-android .   # Termux
-GOOS=linux   GOARCH=386   go build -o stego-ish .       # iSH su iPhone
+GOOS=windows GOARCH=amd64 go build -o stego.exe ./cmd/stego
+GOOS=darwin  GOARCH=arm64 go build -o stego-mac ./cmd/stego
+GOOS=android GOARCH=arm64 go build -o stego-android ./cmd/stego   # Termux
+GOOS=linux   GOARCH=386   go build -o stego-ish ./cmd/stego       # iSH su iPhone
 ```
 
 ## Uso

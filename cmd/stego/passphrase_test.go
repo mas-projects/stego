@@ -11,47 +11,25 @@ import (
 
 	"filippo.io/age"
 	"filippo.io/age/armor"
+	"github.com/mas-projects/stego/internal/keys"
+	"github.com/mas-projects/stego/internal/testutil"
 )
-
-func writePassFile(t *testing.T, content string) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "pass")
-	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
-// withStdin runs f with os.Stdin reading content.
-func withStdin(t *testing.T, content string, f func()) {
-	t.Helper()
-	p := writePassFile(t, content)
-	in, err := os.Open(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer in.Close()
-	old := os.Stdin
-	os.Stdin = in
-	defer func() { os.Stdin = old }()
-	f()
-}
 
 func TestKeygenRefusesShortPassphrase(t *testing.T) {
 	short := "too short"
 	sources := map[string]func(dir string) error{
 		"file": func(dir string) error {
-			return cmdKeygen([]string{"-dir", dir, "-passphrase-file", writePassFile(t, short+"\n")})
+			return cmdKeygen([]string{"-dir", dir, "-passphrase-file", testutil.WritePassFile(t, short+"\n")})
 		},
 		"stdin": func(dir string) (err error) {
-			withStdin(t, short, func() {
+			testutil.WithStdin(t, short, func() {
 				err = cmdKeygen([]string{"-dir", dir, "-passphrase-file", "-"})
 			})
 			return err
 		},
 		// The removed env variable must not be a way around the check.
 		"legacy env": func(dir string) error {
-			t.Setenv(LegacyEnvPass, short)
+			t.Setenv(keys.LegacyEnvPass, short)
 			return cmdKeygen([]string{"-dir", dir})
 		},
 	}
@@ -59,24 +37,24 @@ func TestKeygenRefusesShortPassphrase(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			var err error
-			captureOutput(t, func() { err = run(dir) })
+			testutil.CaptureOutput(t, func() { err = run(dir) })
 			if err == nil {
 				t.Fatal("key created with a short passphrase")
 			}
-			assertEmpty(t, dir)
+			testutil.AssertEmpty(t, dir)
 		})
 	}
 }
 
 func TestLegacyEnvIgnored(t *testing.T) {
-	t.Setenv(LegacyEnvPass, "a long enough passphrase")
+	t.Setenv(keys.LegacyEnvPass, "a long enough passphrase")
 	var err error
-	out := captureOutput(t, func() { _, err = ReadPassphrase("x", "", false) })
+	out := testutil.CaptureOutput(t, func() { _, err = keys.ReadPassphrase("x", "", false) })
 	if err == nil {
 		t.Fatal("passphrase taken from the removed env variable")
 	}
 	if !strings.Contains(out, "no longer supported") {
-		t.Errorf("no warning about %s: %q", LegacyEnvPass, out)
+		t.Errorf("no warning about %s: %q", keys.LegacyEnvPass, out)
 	}
 }
 
@@ -85,17 +63,17 @@ func TestPassphraseFileRoundTrip(t *testing.T) {
 	pass := "correct horse battery staple"
 	for _, content := range []string{pass, pass + "\n", pass + "\r\n"} {
 		dir = t.TempDir()
-		pf := writePassFile(t, content)
-		captureOutput(t, func() {
+		pf := testutil.WritePassFile(t, content)
+		testutil.CaptureOutput(t, func() {
 			if err := cmdKeygen([]string{"-dir", dir, "-passphrase-file", pf}); err != nil {
 				t.Fatalf("keygen: %v", err)
 			}
 		})
-		ids, err := LoadIdentities(filepath.Join(dir, KeyName), pf)
+		ids, err := keys.LoadIdentities(filepath.Join(dir, keys.KeyName), pf)
 		if err != nil {
 			t.Fatalf("%q: %v", content, err)
 		}
-		rcpt, err := LoadRecipient(filepath.Join(dir, PubName))
+		rcpt, err := keys.LoadRecipient(filepath.Join(dir, keys.PubName))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -105,12 +83,12 @@ func TestPassphraseFileRoundTrip(t *testing.T) {
 	}
 
 	// Stdin, and a wrong passphrase.
-	withStdin(t, pass+"\n", func() {
-		if _, err := LoadIdentities(filepath.Join(dir, KeyName), "-"); err != nil {
+	testutil.WithStdin(t, pass+"\n", func() {
+		if _, err := keys.LoadIdentities(filepath.Join(dir, keys.KeyName), "-"); err != nil {
 			t.Errorf("stdin: %v", err)
 		}
 	})
-	if _, err := LoadIdentities(filepath.Join(dir, KeyName), writePassFile(t, pass+" ")); err == nil {
+	if _, err := keys.LoadIdentities(filepath.Join(dir, keys.KeyName), testutil.WritePassFile(t, pass+" ")); err == nil {
 		t.Error("wrong passphrase accepted")
 	}
 }
@@ -119,14 +97,14 @@ func TestPassphraseFileLimits(t *testing.T) {
 	cases := map[string]string{
 		"empty":   "",
 		"newline": "\n",
-		"too big": strings.Repeat("x", MaxPassFile+1),
+		"too big": strings.Repeat("x", keys.MaxPassFile+1),
 	}
 	for name, content := range cases {
-		if _, err := ReadPassphrase("x", writePassFile(t, content), false); err == nil {
+		if _, err := keys.ReadPassphrase("x", testutil.WritePassFile(t, content), false); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := ReadPassphrase("x", filepath.Join(t.TempDir(), "missing"), false); err == nil {
+	if _, err := keys.ReadPassphrase("x", filepath.Join(t.TempDir(), "missing"), false); err == nil {
 		t.Error("missing file accepted")
 	}
 }
@@ -135,36 +113,36 @@ func TestPassphraseFilePermissionWarning(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no unix permissions")
 	}
-	pf := writePassFile(t, "a long enough passphrase")
+	pf := testutil.WritePassFile(t, "a long enough passphrase")
 	os.Chmod(pf, 0o644)
-	out := captureOutput(t, func() { ReadPassphrase("x", pf, false) })
+	out := testutil.CaptureOutput(t, func() { keys.ReadPassphrase("x", pf, false) })
 	if !strings.Contains(out, "accessible by other users") {
 		t.Errorf("no permission warning: %q", out)
 	}
 	os.Chmod(pf, 0o600)
-	if out := captureOutput(t, func() { ReadPassphrase("x", pf, false) }); out != "" {
+	if out := testutil.CaptureOutput(t, func() { keys.ReadPassphrase("x", pf, false) }); out != "" {
 		t.Errorf("unexpected warning: %q", out)
 	}
 }
 
 func TestMain(m *testing.M) {
-	ScryptWorkFactor = 10 // keygen in tests: milliseconds instead of seconds
+	keys.ScryptWorkFactor = 10 // keygen in tests: milliseconds instead of seconds
 	os.Exit(m.Run())
 }
 
 func TestScryptWorkFactor(t *testing.T) {
-	if DefaultScryptWorkFactor != 20 {
-		t.Errorf("default work factor %d, want 20 (decided in #8)", DefaultScryptWorkFactor)
+	if keys.DefaultScryptWorkFactor != 20 {
+		t.Errorf("default work factor %d, want 20 (decided in #8)", keys.DefaultScryptWorkFactor)
 	}
 	// keygen writes the configured factor in the key file header.
 	dir := t.TempDir()
-	pf := writePassFile(t, "a long enough passphrase")
-	captureOutput(t, func() {
+	pf := testutil.WritePassFile(t, "a long enough passphrase")
+	testutil.CaptureOutput(t, func() {
 		if err := cmdKeygen([]string{"-dir", dir, "-passphrase-file", pf}); err != nil {
 			t.Fatal(err)
 		}
 	})
-	f, err := os.Open(filepath.Join(dir, KeyName))
+	f, err := os.Open(filepath.Join(dir, keys.KeyName))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +150,7 @@ func TestScryptWorkFactor(t *testing.T) {
 	head := make([]byte, 80)
 	n, _ := io.ReadFull(armor.NewReader(f), head)
 	fields := strings.Fields(strings.Split(string(head[:n]), "\n")[1])
-	if len(fields) != 4 || fields[1] != "scrypt" || fields[3] != strconv.Itoa(ScryptWorkFactor) {
-		t.Errorf("key file stanza %q, want scrypt with work factor %d", fields, ScryptWorkFactor)
+	if len(fields) != 4 || fields[1] != "scrypt" || fields[3] != strconv.Itoa(keys.ScryptWorkFactor) {
+		t.Errorf("key file stanza %q, want scrypt with work factor %d", fields, keys.ScryptWorkFactor)
 	}
 }
