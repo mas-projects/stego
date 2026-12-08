@@ -10,6 +10,8 @@ go vet ./... && GOOS=windows go vet ./...
 go test -race ./...
 ```
 
+Version: `version` constant in `main.go` (currently 0.1.0); it matches the milestone being worked on.
+
 Minimum Go: 1.26 (required by `golang.org/x/crypto`). `go.sum` is committed: never build without it.
 
 ## Layout

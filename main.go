@@ -31,7 +31,7 @@ import (
 )
 
 const (
-	version   = "1.1.0"
+	version   = "0.1.0"
 	ext       = ".age"
 	tmpPrefix = ".stego-tmp-"
 	keyName   = "stego.key"
