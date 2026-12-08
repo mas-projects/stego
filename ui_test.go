@@ -76,3 +76,19 @@ func TestOutputHelpersSanitise(t *testing.T) {
 		t.Errorf("escaped name not shown: %q", out)
 	}
 }
+
+func TestSummaryLine(t *testing.T) {
+	for _, glyphs := range []glyphSet{fancyGlyphs, plainGlyphs} {
+		g = glyphs
+		cases := map[string]func(){
+			"\n2 file(s) encrypted\n":                        func() { summary("encrypted", 2, 0) },
+			"\n1 file(s) decrypted " + g.dot + " 3 failed\n": func() { summary("decrypted", 1, 3) },
+		}
+		for want, f := range cases {
+			if got := captureOutput(t, f); got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		}
+	}
+	g = plainGlyphs
+}

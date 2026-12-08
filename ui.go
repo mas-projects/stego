@@ -19,18 +19,18 @@ import (
 //	NO_COLOR=1     disable colours (https://no-color.org)
 
 type glyphSet struct {
-	dino, lock, unlock, fail, skip, warn, key, dry, file, party, oops, pass, arrow, back, dot string
+	dino, lock, unlock, fail, skip, warn, key, dry, file, pass, arrow, back, dot string
 }
 
 var fancyGlyphs = glyphSet{
 	dino: "🦕", lock: "🔒", unlock: "🔓", fail: "❌", skip: "⏩", warn: "🚧",
-	key: "🔑", dry: "👀", file: "📄", party: "🎉", oops: "😬", pass: "🔐",
+	key: "🔑", dry: "👀", file: "📄", pass: "🔐",
 	arrow: "→", back: "←", dot: "·",
 }
 
 var plainGlyphs = glyphSet{
 	dino: "==", lock: "[lock]", unlock: "[open]", fail: "[FAIL]", skip: "[skip]", warn: "[warn]",
-	key: "[key]", dry: "[dry]", file: "[file]", party: "[done]", oops: "[done]", pass: "[pass]",
+	key: "[key]", dry: "[dry]", file: "[file]", pass: "[pass]",
 	arrow: "->", back: "<-", dot: "-",
 }
 
@@ -157,10 +157,10 @@ func warnLine(format string, a ...any) {
 
 func summary(verb string, done, failed int) {
 	if failed == 0 {
-		fmt.Printf("%s %s\n", g.party, green(fmt.Sprintf("%d file(s) %s", done, verb)))
+		fmt.Printf("\n%s\n", green(fmt.Sprintf("%d file(s) %s", done, verb)))
 		return
 	}
-	fmt.Printf("%s %s %s %s\n", g.oops, fmt.Sprintf("%d file(s) %s", done, verb), dim(g.dot),
+	fmt.Printf("\n%s %s %s\n", fmt.Sprintf("%d file(s) %s", done, verb), dim(g.dot),
 		red(fmt.Sprintf("%d failed", failed)))
 }
 
