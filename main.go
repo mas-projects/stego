@@ -601,6 +601,11 @@ func checkStoredName(name string) (string, error) {
 	if hasUnsafeChars(name) {
 		return "", fmt.Errorf("refusing name with control characters %q", name)
 	}
+	if isWindows {
+		if err := windowsNameProblem(name); err != nil {
+			return "", err
+		}
+	}
 	local := filepath.FromSlash(name)
 	if !filepath.IsLocal(local) {
 		return "", fmt.Errorf("refusing unsafe path %q", name)
