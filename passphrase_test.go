@@ -1,13 +1,16 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
 	"filippo.io/age"
+	"filippo.io/age/armor"
 )
 
 func writePassFile(t *testing.T, content string) string {
@@ -147,4 +150,29 @@ func TestPassphraseFilePermissionWarning(t *testing.T) {
 func TestMain(m *testing.M) {
 	scryptWorkFactor = 10 // keygen in tests: milliseconds instead of seconds
 	os.Exit(m.Run())
+}
+
+func TestScryptWorkFactor(t *testing.T) {
+	if defaultScryptWorkFactor != 20 {
+		t.Errorf("default work factor %d, want 20 (decided in #8)", defaultScryptWorkFactor)
+	}
+	// keygen writes the configured factor in the key file header.
+	dir := t.TempDir()
+	pf := writePassFile(t, "a long enough passphrase")
+	captureOutput(t, func() {
+		if err := cmdKeygen([]string{"-dir", dir, "-passphrase-file", pf}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	f, err := os.Open(filepath.Join(dir, keyName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	head := make([]byte, 80)
+	n, _ := io.ReadFull(armor.NewReader(f), head)
+	fields := strings.Fields(strings.Split(string(head[:n]), "\n")[1])
+	if len(fields) != 4 || fields[1] != "scrypt" || fields[3] != strconv.Itoa(scryptWorkFactor) {
+		t.Errorf("key file stanza %q, want scrypt with work factor %d", fields, scryptWorkFactor)
+	}
 }

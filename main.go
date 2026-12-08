@@ -766,9 +766,14 @@ func collectAgeFiles(targets []string) ([]string, error) {
 
 // ---------------------------------------------------------------- keys
 
-// scryptWorkFactor is log2 of the scrypt cost for the private key file
-// (age's default); a variable so tests can lower it.
-var scryptWorkFactor = 18
+// scryptWorkFactor is log2 of the scrypt cost for the private key file:
+// 2^20 needs ~1 GiB and ~3 s to open the key (age's default is 18), which
+// makes guessing the passphrase of a stolen stego.key 4 times slower. The
+// key is only opened where files are decrypted. A variable so tests can
+// lower it.
+const defaultScryptWorkFactor = 20
+
+var scryptWorkFactor = defaultScryptWorkFactor
 
 const (
 	minPassLen  = 12
