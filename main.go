@@ -326,7 +326,24 @@ func collectLockJobs(target string, protected map[string]bool) ([]lockJob, bool,
 	return jobs, true, err
 }
 
+// Test hooks: run between the checks lock does and the action they guard.
+var (
+	testHookBeforeOpen   = func(path string) {}
+	testHookBeforeRemove = func(path string) {}
+)
+
 func lockFile(j lockJob, rcpt age.Recipient, keep bool) (string, error) {
+	// The path may have changed since it was collected: Lstat it, open it
+	// and check both are the same regular file, so a path swapped for a
+	// symlink is never followed (os.Open would).
+	lfi, err := os.Lstat(j.src)
+	if err != nil {
+		return "", err
+	}
+	if !lfi.Mode().IsRegular() {
+		return "", errors.New("not a regular file (symlink or special file)")
+	}
+	testHookBeforeOpen(j.src)
 	in, err := os.Open(j.src)
 	if err != nil {
 		return "", err
@@ -336,8 +353,8 @@ func lockFile(j lockJob, rcpt age.Recipient, keep bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !fi.Mode().IsRegular() {
-		return "", errors.New("not a regular file")
+	if !fi.Mode().IsRegular() || !os.SameFile(lfi, fi) {
+		return "", errors.New("file replaced while opening it: skipped")
 	}
 
 	name, err := randomName()
@@ -417,9 +434,17 @@ func lockFile(j lockJob, rcpt age.Recipient, keep bool) (string, error) {
 	if keep {
 		return final, nil
 	}
-	fi2, err := os.Stat(j.src)
+	testHookBeforeRemove(j.src)
+	// Delete only the very file that was encrypted: same file (not a
+	// replacement or a symlink put in its place), same size and mtime.
+	// A swap between this check and Remove is still possible; it would need
+	// unlinkat on a directory handle, which Go does not offer portably.
+	fi2, err := os.Lstat(j.src)
 	if err != nil {
 		return final, err
+	}
+	if !os.SameFile(fi, fi2) {
+		return final, errors.New("original replaced during encryption: encrypted copy kept, path NOT deleted")
 	}
 	if fi2.Size() != fi.Size() || !fi2.ModTime().Equal(fi.ModTime()) {
 		return final, errors.New("original changed during encryption: encrypted copy kept, original NOT deleted")
