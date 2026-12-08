@@ -138,7 +138,7 @@ func TestPassphraseFilePermissionWarning(t *testing.T) {
 	pf := writePassFile(t, "a long enough passphrase")
 	os.Chmod(pf, 0o644)
 	out := captureOutput(t, func() { readPassphrase("x", pf, false) })
-	if !strings.Contains(out, "readable by other users") {
+	if !strings.Contains(out, "accessible by other users") {
 		t.Errorf("no permission warning: %q", out)
 	}
 	os.Chmod(pf, 0o600)
