@@ -266,7 +266,7 @@ func cmdLock(args []string) error {
 func skipForLock(path string, protected map[string]bool) (bool, string) {
 	base := filepath.Base(path)
 	switch {
-	case strings.HasSuffix(strings.ToLower(base), ext):
+	case hasAgeExt(base):
 		return true, ""
 	case isTemp(base):
 		return true, "temporary file"
@@ -391,23 +391,12 @@ func lockFile(j lockJob, rcpt age.Recipient, opts lockOpts) (string, error) {
 	}
 	final := filepath.Join(j.dir, name)
 
-	tmp, err := os.CreateTemp(j.dir, tmpPrefix+"*")
+	f, err := os.CreateTemp(j.dir, tmpPrefix+"*")
 	if err != nil {
 		return "", err
 	}
-	tmpPath := tmp.Name()
-	rmTmp := func() {
-		tmp.Close()
-		os.Remove(tmpPath)
-	}
-	untrack := trackTemp(rmTmp)
-	renamed := false
-	defer func() {
-		untrack()
-		if !renamed {
-			rmTmp()
-		}
-	}()
+	tmp := newTempFile(f, f.Name(), os.Remove)
+	defer tmp.Done()
 
 	// Hash the ciphertext as it is written, to verify it on disk afterwards.
 	h := sha256.New()
@@ -431,6 +420,9 @@ func lockFile(j lockJob, rcpt age.Recipient, opts lockOpts) (string, error) {
 	if _, err := io.CopyN(tw, in, fi.Size()); err != nil {
 		return "", fmt.Errorf("read failed (file changed while encrypting?): %w", err)
 	}
+	// One more byte means the file grew; a read error means the same as EOF
+	// here (nothing more could be encrypted), and the size/mtime/SameFile
+	// checks before deleting still apply.
 	var probe [1]byte
 	if n, _ := in.Read(probe[:]); n != 0 {
 		return "", errors.New("file grew while encrypting")
@@ -453,16 +445,16 @@ func lockFile(j lockJob, rcpt age.Recipient, opts lockOpts) (string, error) {
 		return "", err
 	}
 
-	if err := verifyHash(tmpPath, h.Sum(nil)); err != nil {
+	if err := verifyHash(tmp.path, h.Sum(nil)); err != nil {
 		return "", err
 	}
 	if _, err := os.Lstat(final); err == nil {
 		return "", errors.New("output name collision, retry")
 	}
-	if err := os.Rename(tmpPath, final); err != nil {
+	if err := os.Rename(tmp.path, final); err != nil {
 		return "", err
 	}
-	renamed = true
+	tmp.Keep()
 	syncDir(j.dir)
 
 	if opts.keep {
@@ -562,19 +554,33 @@ type storedFile struct {
 // openStored decrypts src and checks its tar entry: exactly one regular
 // file with a safe name. Read the content from s.tr, then call Finish.
 func openStored(src string, ids []age.Identity) (*storedFile, error) {
+	s, err := openEntry(src, ids)
+	if err != nil {
+		return nil, err
+	}
+	if s.local, err = checkStoredName(s.hdr.Name); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// openEntry decrypts src up to its first tar entry, which must be a regular
+// file. The stored name is not checked.
+func openEntry(src string, ids []age.Identity) (*storedFile, error) {
 	f, err := os.Open(src)
 	if err != nil {
 		return nil, err
 	}
 	s := &storedFile{f: f}
-	if err := s.open(ids); err != nil {
+	if err := s.readEntry(ids); err != nil {
 		f.Close()
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *storedFile) open(ids []age.Identity) error {
+func (s *storedFile) readEntry(ids []age.Identity) error {
 	var err error
 	if s.r, err = age.Decrypt(bufio.NewReader(s.f), ids...); err != nil {
 		return fmt.Errorf("decrypt: %w", err)
@@ -586,8 +592,7 @@ func (s *storedFile) open(ids []age.Identity) error {
 	if s.hdr.Typeflag != tar.TypeReg {
 		return errors.New("bad content: not a regular file entry")
 	}
-	s.local, err = checkStoredName(s.hdr.Name)
-	return err
+	return nil
 }
 
 // Finish checks there is nothing after the entry and reads to the very end,
@@ -639,22 +644,12 @@ func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, err
 		return "", err
 	}
 	tmpPath := filepath.Join(filepath.Dir(local), tmpName)
-	tmp, err := root.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := root.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err
 	}
-	rmTmp := func() {
-		tmp.Close()
-		root.Remove(tmpPath)
-	}
-	untrack := trackTemp(rmTmp)
-	renamed := false
-	defer func() {
-		untrack()
-		if !renamed {
-			rmTmp()
-		}
-	}()
+	tmp := newTempFile(f, tmpPath, root.Remove)
+	defer tmp.Done()
 
 	if _, err := io.Copy(tmp, s.tr); err != nil {
 		return "", fmt.Errorf("decrypt: %w", err)
@@ -675,7 +670,7 @@ func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, err
 	if err := root.Rename(tmpPath, local); err != nil {
 		return "", err
 	}
-	renamed = true
+	tmp.Keep()
 	if err := root.Chtimes(local, hdr.ModTime, hdr.ModTime); err != nil {
 		warnLine("%s: cannot set modification time: %v", dest, err)
 	}
@@ -711,7 +706,7 @@ func checkStoredName(name string) (string, error) {
 	// A name stego itself would treat as encrypted or temporary could
 	// replace another .age file (unlock -force -rm) or hide as a temp file.
 	base := filepath.Base(local)
-	if strings.HasSuffix(strings.ToLower(base), ext) || isTemp(base) {
+	if hasAgeExt(base) || isTemp(base) {
 		return "", fmt.Errorf("refusing reserved name %q", name)
 	}
 	return local, nil
@@ -828,24 +823,22 @@ func cmdLs(args []string) error {
 	return nil
 }
 
+// readHeader returns the tar header of src without checking the stored
+// name: ls lists suspicious names too (sanitised) instead of hiding them.
 func readHeader(src string, ids []age.Identity) (*tar.Header, error) {
-	in, err := os.Open(src)
+	s, err := openEntry(src, ids)
 	if err != nil {
 		return nil, err
 	}
-	defer in.Close()
-	r, err := age.Decrypt(bufio.NewReader(in), ids...)
-	if err != nil {
-		return nil, err
-	}
-	return tar.NewReader(r).Next()
+	defer s.Close()
+	return s.hdr, nil
 }
 
 func collectAgeFiles(targets []string) ([]string, error) {
 	var out []string
 	isAge := func(p string) bool {
 		b := filepath.Base(p)
-		return strings.HasSuffix(strings.ToLower(b), ext) && !isTemp(b)
+		return hasAgeExt(b) && !isTemp(b)
 	}
 	for _, t := range targets {
 		fi, err := os.Stat(t)
@@ -1069,6 +1062,11 @@ func loadIdentities(path, passFile string) ([]age.Identity, error) {
 
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
 
+// hasAgeExt reports a .age name, in any case.
+func hasAgeExt(name string) bool {
+	return strings.HasSuffix(strings.ToLower(name), ext)
+}
+
 func randomName() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
@@ -1126,9 +1124,12 @@ func syncDir(dir string) {
 	}
 }
 
+// removeEmptyDirs removes the sub-folders lock emptied, deepest first. Best
+// effort: unreadable folders are skipped and non-empty ones fail to remove;
+// symlinks are never followed (WalkDir reports them as non-directories).
 func removeEmptyDirs(root string) {
 	var dirs []string
-	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err == nil && d.IsDir() && p != root {
 			dirs = append(dirs, p)
 		}

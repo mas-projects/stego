@@ -74,3 +74,35 @@ func isTemp(path string) bool {
 func warnLeftover(path string) {
 	warnLine("%s: left by an interrupted run, may contain plaintext: check it and delete it", path)
 }
+
+// tempFile is a temp file registered for cleanup on interrupt. Defer Done
+// right after creating it; call Keep once it has been renamed into place.
+type tempFile struct {
+	*os.File
+	path    string
+	remove  func(string) error
+	untrack func()
+	kept    bool
+}
+
+func newTempFile(f *os.File, path string, remove func(string) error) *tempFile {
+	t := &tempFile{File: f, path: path, remove: remove}
+	t.untrack = trackTemp(t.discard)
+	return t
+}
+
+func (t *tempFile) discard() {
+	t.File.Close() // may already be closed
+	t.remove(t.path)
+}
+
+// Keep marks the file as renamed: Done leaves it alone.
+func (t *tempFile) Keep() { t.kept = true }
+
+// Done unregisters the file and removes it unless it was kept.
+func (t *tempFile) Done() {
+	t.untrack()
+	if !t.kept {
+		t.discard()
+	}
+}
