@@ -496,6 +496,7 @@ func cmdUnlock(args []string) error {
 	if err != nil {
 		return err
 	}
+	warnKeyNextToFiles(files)
 	if len(files) == 0 {
 		return errors.New("no .age files found")
 	}
@@ -678,6 +679,7 @@ func cmdLs(args []string) error {
 	if err != nil {
 		return err
 	}
+	warnKeyNextToFiles(files)
 	ids, err := loadIdentities(*keyPath, *passFile)
 	if err != nil {
 		return err
@@ -825,9 +827,7 @@ func readPassFile(path string) (string, error) {
 			return "", fmt.Errorf("cannot read passphrase file: %w", err)
 		}
 		defer f.Close()
-		if fi, err := f.Stat(); err == nil && runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
-			warnLine("%s is readable by other users (chmod 600 %s)", path, path)
-		}
+		warnIfShared(f, path)
 		in = f
 	}
 	b, err := io.ReadAll(io.LimitReader(in, maxPassFile+1))
@@ -898,12 +898,41 @@ func loadRecipient(path string) (age.Recipient, error) {
 	return nil, fmt.Errorf("%s: no public key found", path)
 }
 
+// warnIfShared warns when a secret file (private key, passphrase file) can be
+// read or written by other users. Windows permissions are ACLs: not checked.
+func warnIfShared(f *os.File, path string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if fi, err := f.Stat(); err == nil && fi.Mode().Perm()&0o077 != 0 {
+		warnLine("%s is accessible by other users (chmod 600 %s)", path, path)
+	}
+}
+
+// warnKeyNextToFiles warns when a private key sits in a folder that holds
+// .age files: whoever copies the folder gets the key too, and only the
+// passphrase is left.
+func warnKeyNextToFiles(files []string) {
+	seen := map[string]bool{}
+	for _, src := range files {
+		dir := filepath.Dir(src)
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		if _, err := os.Lstat(filepath.Join(dir, keyName)); err == nil {
+			warnLine("%s is stored next to the encrypted files: keep it elsewhere (offline)", filepath.Join(dir, keyName))
+		}
+	}
+}
+
 func loadIdentities(path, passFile string) ([]age.Identity, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read private key: %w", err)
 	}
 	defer f.Close()
+	warnIfShared(f, path)
 	pass, err := readPassphrase("Passphrase for "+path+": ", passFile, false)
 	if err != nil {
 		return nil, err
