@@ -66,7 +66,7 @@ func main() {
 	if err != nil {
 		var r reported
 		if !errors.As(err, &r) {
-			fmt.Fprintf(os.Stderr, "%s %s\n", g.fail, red(err.Error()))
+			fmt.Fprintf(os.Stderr, "%s %s\n", g.fail, red(safe(err.Error())))
 		}
 		os.Exit(1)
 	}
@@ -160,8 +160,8 @@ func cmdKeygen(args []string) error {
 		return err
 	}
 
-	fmt.Printf("%s private key  %s %s\n", g.key, bold(keyPath), dim("(protected by your passphrase)"))
-	fmt.Printf("%s public key   %s\n", g.key, bold(pubPath))
+	fmt.Printf("%s private key  %s %s\n", g.key, bold(safe(keyPath)), dim("(protected by your passphrase)"))
+	fmt.Printf("%s public key   %s\n", g.key, bold(safe(pubPath)))
 	fmt.Printf("   %s\n\n", cyan(pub))
 	warnLine("Back up %s and remember the passphrase.", keyName)
 	warnLine("Without both, nobody can ever recover your files.")
@@ -212,7 +212,7 @@ func cmdLock(args []string) error {
 		}
 		for _, j := range jobs {
 			if *dry {
-				fmt.Printf("%s %s\n", g.dry, j.rel)
+				fmt.Printf("%s %s\n", g.dry, safe(j.rel))
 				continue
 			}
 			out, err := lockFile(j, rcpt, *keep)
@@ -472,6 +472,9 @@ func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, err
 	if hdr.Typeflag != tar.TypeReg {
 		return "", errors.New("bad content: not a regular file entry")
 	}
+	if hasUnsafeChars(hdr.Name) {
+		return "", fmt.Errorf("refusing name with control characters %q", hdr.Name)
+	}
 	local := filepath.FromSlash(hdr.Name)
 	if !filepath.IsLocal(local) {
 		return "", fmt.Errorf("refusing unsafe path %q", hdr.Name)
@@ -586,8 +589,8 @@ func cmdLs(args []string) error {
 	sort.Slice(entries, func(i, k int) bool { return entries[i].hdr.Name < entries[k].hdr.Name })
 	for _, e := range entries {
 		fmt.Printf("%s %10s  %s  %s  %s %s\n", g.file, humanSize(e.hdr.Size),
-			dim(e.hdr.ModTime.Format("2006-01-02 15:04")), bold(e.hdr.Name),
-			dim(g.back), dim(filepath.Base(e.src)))
+			dim(e.hdr.ModTime.Format("2006-01-02 15:04")), bold(safe(e.hdr.Name)),
+			dim(g.back), dim(safe(filepath.Base(e.src))))
 	}
 	fmt.Printf("%s %s\n", g.dino, dim(fmt.Sprintf("%d file(s), %s", len(entries), humanSize(total))))
 	if failed > 0 {
@@ -653,7 +656,7 @@ func readPassphrase(prompt string, confirm bool) (string, error) {
 	if !term.IsTerminal(fd) {
 		return "", errors.New("no terminal to read the passphrase from (or set " + envPass + ")")
 	}
-	fmt.Fprintf(os.Stderr, "%s %s", g.pass, prompt)
+	fmt.Fprintf(os.Stderr, "%s %s", g.pass, safe(prompt))
 	b, err := term.ReadPassword(fd)
 	fmt.Fprintln(os.Stderr)
 	if err != nil {
