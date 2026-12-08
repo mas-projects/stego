@@ -19,18 +19,18 @@ import (
 //	NO_COLOR=1     disable colours (https://no-color.org)
 
 type glyphSet struct {
-	dino, lock, unlock, fail, skip, warn, key, dry, file, pass, arrow, back, dot string
+	dino, lock, unlock, fail, skip, warn, key, dry, file, ok, pass, arrow, back, dot string
 }
 
 var fancyGlyphs = glyphSet{
 	dino: "🦕", lock: "🔒", unlock: "🔓", fail: "❌", skip: "⏩", warn: "🚧",
-	key: "🔑", dry: "👀", file: "📄", pass: "🔐",
+	key: "🔑", dry: "👀", file: "📄", ok: "✅", pass: "🔐",
 	arrow: "→", back: "←", dot: "·",
 }
 
 var plainGlyphs = glyphSet{
 	dino: "==", lock: "[lock]", unlock: "[open]", fail: "[FAIL]", skip: "[skip]", warn: "[warn]",
-	key: "[key]", dry: "[dry]", file: "[file]", pass: "[pass]",
+	key: "[key]", dry: "[dry]", file: "[file]", ok: "[ok]", pass: "[pass]",
 	arrow: "->", back: "<-", dot: "-",
 }
 

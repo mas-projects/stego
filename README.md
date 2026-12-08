@@ -45,6 +45,7 @@ stego keygen                    # 1. crea le chiavi (una sola volta)
 stego lock ~/Segreti            # 2. cifra: gli originali vengono cancellati
                                 # 3. sposta i file .age dove vuoi
 stego ls ~/Segreti              # 4. elenca il contenuto senza decifrare i file
+stego verify ~/Drive/Segreti    #    controlla una copia: decifra tutto in memoria, non scrive nulla
 stego unlock -rm ~/Segreti      # 5. decifra e cancella i .age
 stego unlock -o ~/Ripristino ~/Download/backup
 ```
@@ -101,8 +102,9 @@ Su un nuovo dispositivo controlla che l'impronta mostrata da `stego lock -n` sia
 1. **Backup della chiave.** Se perdi `stego.key` o la passphrase, nessuno potrà più recuperare i file, nemmeno tu. Tieni 2 copie di `stego.key` offline (ad esempio una chiavetta in cassaforte e il password manager) e **non** metterla nella stessa destinazione dei file `.age`.
 2. **Passphrase.** Almeno 12 caratteri, meglio 5–6 parole casuali. Non passarla mai come variabile d'ambiente o argomento: resta nella history della shell ed è visibile ad altri processi.
 3. **Cancellazione degli originali.** Su SSD e telefoni nessun programma può garantire la sovrascrittura fisica dei dati cancellati. La protezione vera è la **cifratura del disco**: FileVault su Mac, BitLocker su Windows; telefoni moderni già cifrati di default.
-4. **Prima di cancellare**, stego verifica che il file cifrato su disco sia integro e che l'originale non sia cambiato durante la cifratura. In caso di dubbio l'originale **non** viene cancellato.
-5. **Metadati visibili:** solo il numero dei file e la loro dimensione approssimativa.
+4. **Controlla le copie.** Dopo aver spostato i `.age` (Drive, chiavetta), lancia `stego verify` sulla copia: decifra e controlla ogni file per intero senza scrivere nulla. `ls` legge solo l'inizio dei file e non si accorge di un file troncato o danneggiato.
+5. **Prima di cancellare**, stego verifica che il file cifrato su disco sia integro e che l'originale non sia cambiato durante la cifratura. In caso di dubbio l'originale **non** viene cancellato.
+6. **Metadati visibili:** solo il numero dei file e la loro dimensione approssimativa.
 
 ## Recupero senza stego
 
