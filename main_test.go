@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"filippo.io/age/armor"
 )
 
 // testKeys returns an in-memory key pair and the path of a stego.pub file
@@ -338,6 +339,10 @@ func TestUnlockRejectsMaliciousContent(t *testing.T) {
 		"nested parent dir": {reg("a/../../x")},
 		"absolute path":     {reg("/tmp/x")},
 		"empty name":        {reg("")},
+		"OSC 52 in name":    {reg("\x1b]52;c;cHduZWQ=\x07x")},
+		"newline in name":   {reg("a\nb")},
+		"bidi override":     {reg("invoice\u202Efdp.exe")},
+		"invalid UTF-8":     {reg("bad\xffname")},
 		"symlink entry":     {{tar.Header{Typeflag: tar.TypeSymlink, Name: "x", Linkname: "/etc/passwd"}, nil}},
 		"dir entry":         {{tar.Header{Typeflag: tar.TypeDir, Name: "x/"}, nil}},
 		"hard link entry":   {{tar.Header{Typeflag: tar.TypeLink, Name: "x", Linkname: "y"}, nil}},
@@ -514,4 +519,62 @@ func TestUnlockCreatesOutputFolder(t *testing.T) {
 	if got := string(mustRead(t, filepath.Join(out, "a.bin"))); got != "ciao" {
 		t.Errorf("got %q", got)
 	}
+}
+
+// writeTestKey writes id as a passphrase-protected key file, as keygen does.
+func writeTestKey(t *testing.T, id *age.X25519Identity, pass string) string {
+	t.Helper()
+	sr, err := age.NewScryptRecipient(pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sr.SetWorkFactor(10) // fast tests
+	var buf bytes.Buffer
+	aw := armor.NewWriter(&buf)
+	ew, err := age.Encrypt(aw, sr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintln(ew, id.String())
+	if err := ew.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := aw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), keyName)
+	if err := os.WriteFile(p, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestLsSanitisesNames(t *testing.T) {
+	id, _ := testKeys(t)
+	t.Setenv(envPass, "test passphrase")
+	key := writeTestKey(t, id, "test passphrase")
+	dir := t.TempDir()
+	craftAge(t, dir, id.Recipient(),
+		tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: evilName}, []byte("x")})
+
+	var err error
+	out := captureOutput(t, func() { err = cmdLs([]string{"-k", key, dir}) })
+	if err != nil {
+		t.Fatalf("ls: %v\n%s", err, out)
+	}
+	assertNoEscapes(t, out)
+	if !strings.Contains(out, `\x1b]52`) {
+		t.Errorf("escaped name not listed: %q", out)
+	}
+}
+
+func TestUnlockFailureSanitised(t *testing.T) {
+	id, _ := testKeys(t)
+	src := craftAge(t, t.TempDir(), id.Recipient(),
+		tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: evilName}, []byte("x")})
+	_, err := unlockFile(src, t.TempDir(), []age.Identity{id}, false)
+	if err == nil {
+		t.Fatal("name with control characters accepted")
+	}
+	assertNoEscapes(t, captureOutput(t, func() { failLine("x", err) }))
 }

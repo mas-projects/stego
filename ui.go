@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/term"
 )
@@ -84,20 +87,72 @@ func banner(cmd string) {
 	fmt.Printf("%s %s %s %s\n", g.dino, bold("stego "+version), dim(g.dot), cyan(cmd))
 }
 
+// unsafeRune reports runes that can drive or mislead a terminal:
+// control characters (C0, DEL, C1 such as CSI), bidi overrides and
+// isolates, and line/paragraph separators.
+func unsafeRune(r rune) bool {
+	switch {
+	case unicode.IsControl(r):
+		return true
+	case r == 0x200E || r == 0x200F, // LRM, RLM
+		r >= 0x202A && r <= 0x202E, // LRE..RLO
+		r >= 0x2066 && r <= 0x2069, // LRI..PDI
+		r == 0x2028 || r == 0x2029: // line/paragraph separator
+		return true
+	}
+	return false
+}
+
+// hasUnsafeChars reports invalid UTF-8 or any unsafeRune.
+func hasUnsafeChars(s string) bool {
+	if !utf8.ValidString(s) {
+		return true
+	}
+	return strings.IndexFunc(s, unsafeRune) >= 0
+}
+
+// safe makes untrusted text (file names, errors that embed them) printable:
+// unsafe runes and invalid UTF-8 bytes become visible escapes like \x1b or
+// \u202e. Everything else, emoji and accents included, is kept.
+func safe(s string) string {
+	if !hasUnsafeChars(s) {
+		return s
+	}
+	var b strings.Builder
+	for len(s) > 0 {
+		r, size := utf8.DecodeRuneInString(s)
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&b, "\\x%02x", s[0])
+		case unsafeRune(r) && r < 0x100:
+			fmt.Fprintf(&b, "\\x%02x", r)
+		case unsafeRune(r):
+			fmt.Fprintf(&b, "\\u%04x", r)
+		default:
+			b.WriteString(s[:size])
+		}
+		s = s[size:]
+	}
+	return b.String()
+}
+
+// The line helpers below sanitise every argument: callers pass names and
+// errors as they are.
+
 func okLine(icon, left, right string) {
-	fmt.Printf("%s %s  %s %s\n", icon, left, dim(g.arrow), dim(right))
+	fmt.Printf("%s %s  %s %s\n", icon, safe(left), dim(g.arrow), dim(safe(right)))
 }
 
 func failLine(name string, err error) {
-	fmt.Fprintf(os.Stderr, "%s %s: %s\n", g.fail, name, red(err.Error()))
+	fmt.Fprintf(os.Stderr, "%s %s: %s\n", g.fail, safe(name), red(safe(err.Error())))
 }
 
 func skipLine(name, why string) {
-	fmt.Fprintf(os.Stderr, "%s %s %s\n", g.skip, name, dim("("+why+")"))
+	fmt.Fprintf(os.Stderr, "%s %s %s\n", g.skip, safe(name), dim("("+safe(why)+")"))
 }
 
 func warnLine(format string, a ...any) {
-	fmt.Fprintf(os.Stderr, "%s %s\n", g.warn, yellow(fmt.Sprintf(format, a...)))
+	fmt.Fprintf(os.Stderr, "%s %s\n", g.warn, yellow(safe(fmt.Sprintf(format, a...))))
 }
 
 func summary(verb string, done, failed int) {
