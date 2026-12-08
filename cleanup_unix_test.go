@@ -25,6 +25,7 @@ func TestInterruptRemovesPlaintextTemp(t *testing.T) {
 
 	id, pub := testKeys(t)
 	key := writeTestKey(t, id, "test passphrase")
+	pf := writePassFile(t, "test passphrase\n")
 	dir := t.TempDir()
 	big := filepath.Join(dir, "big.bin")
 	f, err := os.Create(big)
@@ -43,8 +44,7 @@ func TestInterruptRemovesPlaintextTemp(t *testing.T) {
 	}{{syscall.SIGINT, 130}, {syscall.SIGTERM, 143}} {
 		t.Run(tc.sig.String(), func(t *testing.T) {
 			out := t.TempDir()
-			cmd := exec.Command(bin, "unlock", "-k", key, "-o", out, dir)
-			cmd.Env = append(os.Environ(), envPass+"=test passphrase")
+			cmd := exec.Command(bin, "unlock", "-k", key, "-passphrase-file", pf, "-o", out, dir)
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
