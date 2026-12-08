@@ -1,6 +1,6 @@
 # stego
 
-CLI in Go that encrypts files in place with age (X25519 + ChaCha20-Poly1305). See README.md (Italian) for usage.
+CLI in Go that encrypts files in place with age (post-quantum hybrid keys ML-KEM-768 + X25519, ChaCha20-Poly1305). See README.md (Italian) for usage.
 
 ## Commands
 
@@ -27,7 +27,8 @@ Minimum Go: 1.26 (required by `golang.org/x/crypto`). `go.sum` is committed: nev
 ## Security model
 
 - Anyone with `stego.pub` can create valid `.age` files (age does not authenticate the sender): treat every `.age` file and every decrypted tar header as untrusted input.
-- Recovery without stego must keep working: `age -d -i stego.key FILE.age | tar -x`.
+- Recovery without stego must keep working: `age -d -i stego.key FILE.age | tar -x` (age CLI ≥ 1.3.0 for hybrid keys).
+- Keys are post-quantum only (decided for #24): keygen creates hybrid keys, lock refuses X25519 public keys; unlock/ls still read X25519 identities (old files). No migration command.
 - unlock writes only through `os.Root` (no escape via symlinks); every name or error printed goes through `safe()` (helpers in `ui.go` already do it).
 - Every temp file registers its cleanup with `trackTemp` (unlock temp files hold plaintext).
 - No passphrase in environment variables: terminal or `-passphrase-file` only; every keygen source is validated.

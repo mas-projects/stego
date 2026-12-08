@@ -96,7 +96,7 @@ func TestPassphraseFileRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ids[0].(*age.X25519Identity).Recipient().String() != rcpt.(*age.X25519Recipient).String() {
+		if ids[0].(*age.HybridIdentity).Recipient().String() != rcpt.(*age.HybridRecipient).String() {
 			t.Error("private and public key do not match")
 		}
 	}

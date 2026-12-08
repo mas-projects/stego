@@ -37,15 +37,35 @@ func fingerprint(r age.Recipient) string {
 	return strings.Join(groups, "-")
 }
 
-// identityFingerprints returns the fingerprints of the key pairs in ids.
-func identityFingerprints(ids []age.Identity) []string {
-	var fps []string
+type idInfo struct {
+	fp      string
+	classic bool // X25519 only: not post-quantum
+}
+
+// identityFingerprints describes the key pairs in ids. Old X25519 keys are
+// still accepted for decryption, so files locked before 0.2.0 can be read.
+func identityFingerprints(ids []age.Identity) []idInfo {
+	var out []idInfo
 	for _, id := range ids {
-		if x, ok := id.(*age.X25519Identity); ok {
-			fps = append(fps, fingerprint(x.Recipient()))
+		switch k := id.(type) {
+		case *age.HybridIdentity:
+			out = append(out, idInfo{fingerprint(k.Recipient()), false})
+		case *age.X25519Identity:
+			out = append(out, idInfo{fingerprint(k.Recipient()), true})
 		}
 	}
-	return fps
+	return out
+}
+
+// showIdentities prints the fingerprint of each private key in use.
+func showIdentities(ids []age.Identity) {
+	for _, k := range identityFingerprints(ids) {
+		note := ""
+		if k.classic {
+			note = "old X25519 key, not post-quantum: use it only to read old files"
+		}
+		keyLine(k.fp, note)
+	}
 }
 
 // normalizeFingerprint accepts any case and "-", ":" or spaces as separators.
