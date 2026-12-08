@@ -1,0 +1,771 @@
+// stego encrypts files in place with age (X25519 + ChaCha20-Poly1305),
+// leaving only opaque .age files that can be moved anywhere (Drive, USB, ...).
+//
+// Each .age file is a standard age file containing a one-entry tar archive,
+// so it can always be recovered without stego:
+//
+//	age -d -i stego.key FILE.age | tar -x
+package main
+
+import (
+	"archive/tar"
+	"bufio"
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base32"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"filippo.io/age"
+	"filippo.io/age/armor"
+	"golang.org/x/term"
+)
+
+const (
+	version   = "1.1.0"
+	ext       = ".age"
+	tmpPrefix = ".stego-tmp-"
+	keyName   = "stego.key"
+	pubName   = "stego.pub"
+	envPass   = "STEGO_PASSPHRASE"
+)
+
+func main() {
+	initUI()
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "keygen":
+		err = cmdKeygen(os.Args[2:])
+	case "lock":
+		err = cmdLock(os.Args[2:])
+	case "unlock":
+		err = cmdUnlock(os.Args[2:])
+	case "ls":
+		err = cmdLs(os.Args[2:])
+	case "version":
+		fmt.Printf("%s stego %s\n", g.dino, version)
+	case "help", "-h", "--help":
+		usage()
+	default:
+		usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		var r reported
+		if !errors.As(err, &r) {
+			fmt.Fprintf(os.Stderr, "%s %s\n", g.fail, red(err.Error()))
+		}
+		os.Exit(1)
+	}
+}
+
+// reported signals failures already shown line by line (exit code 1, no extra message).
+type reported struct{ n int }
+
+func (r reported) Error() string { return fmt.Sprintf("%d file(s) failed", r.n) }
+
+func usage() {
+	fmt.Fprintf(os.Stderr, `%s %s - encrypt files in place with age
+
+Usage (flags go BEFORE the paths):
+  stego keygen [-dir DIR]                       create key pair
+  stego lock   [-k PUB] [-keep] [-n] PATH...    encrypt files, delete originals
+  stego unlock [-k KEY] [-o DIR] [-rm] [-force] PATH...
+                                                decrypt .age files
+  stego ls     [-k KEY] PATH...                 list original names
+  stego version
+
+PATH can be a file or a folder (processed recursively).
+Keys folder: %s
+Output: STEGO_PLAIN=1 plain text, STEGO_FANCY=1 force emoji, NO_COLOR=1 no colours.
+Recovery without stego:  age -d -i stego.key FILE.age | tar -x
+`, g.dino, bold("stego "+version), defaultKeyDir())
+}
+
+func defaultKeyDir() string {
+	if d, err := os.UserConfigDir(); err == nil {
+		return filepath.Join(d, "stego")
+	}
+	return "."
+}
+
+// ---------------------------------------------------------------- keygen
+
+func cmdKeygen(args []string) error {
+	f := flag.NewFlagSet("keygen", flag.ExitOnError)
+	dir := f.String("dir", defaultKeyDir(), "folder for "+keyName+" and "+pubName)
+	f.Parse(args)
+	banner("keygen")
+
+	keyPath := filepath.Join(*dir, keyName)
+	pubPath := filepath.Join(*dir, pubName)
+	for _, p := range []string{keyPath, pubPath} {
+		if _, err := os.Lstat(p); err == nil {
+			return fmt.Errorf("%s already exists: refusing to overwrite", p)
+		}
+	}
+	if err := os.MkdirAll(*dir, 0o700); err != nil {
+		return err
+	}
+
+	pass, err := readPassphrase("New passphrase: ", true)
+	if err != nil {
+		return err
+	}
+
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		return err
+	}
+	pub := id.Recipient().String()
+
+	// The private key is stored as a standard passphrase-encrypted (scrypt)
+	// age file, which the age CLI also understands: age -d -i stego.key
+	sr, err := age.NewScryptRecipient(pass)
+	if err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	aw := armor.NewWriter(&buf)
+	ew, err := age.Encrypt(aw, sr)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(ew, "# created: %s\n# public key: %s\n%s\n",
+		time.Now().Format(time.RFC3339), pub, id.String())
+	if err := ew.Close(); err != nil {
+		return err
+	}
+	if err := aw.Close(); err != nil {
+		return err
+	}
+
+	if err := writeNewFile(keyPath, buf.Bytes(), 0o600); err != nil {
+		return err
+	}
+	if err := writeNewFile(pubPath, []byte(pub+"\n"), 0o644); err != nil {
+		return err
+	}
+
+	fmt.Printf("%s private key  %s %s\n", g.key, bold(keyPath), dim("(protected by your passphrase)"))
+	fmt.Printf("%s public key   %s\n", g.key, bold(pubPath))
+	fmt.Printf("   %s\n\n", cyan(pub))
+	warnLine("Back up %s and remember the passphrase.", keyName)
+	warnLine("Without both, nobody can ever recover your files.")
+	fmt.Println(dim("   Encrypting needs only " + pubName + "; decrypting needs " + keyName + "."))
+	return nil
+}
+
+// ---------------------------------------------------------------- lock
+
+type lockJob struct {
+	src string // path of the plaintext file
+	dir string // folder where the .age file is written
+	rel string // name stored inside the encrypted file (slash-separated)
+}
+
+func cmdLock(args []string) error {
+	f := flag.NewFlagSet("lock", flag.ExitOnError)
+	pubPath := f.String("k", filepath.Join(defaultKeyDir(), pubName), "public key file")
+	keep := f.Bool("keep", false, "keep the original files (do not delete)")
+	dry := f.Bool("n", false, "dry run: only list what would be encrypted")
+	f.Parse(args)
+	if f.NArg() == 0 {
+		return errors.New("no path given (usage: stego lock [-k PUB] [-keep] [-n] PATH...)")
+	}
+	if *dry {
+		banner("lock (dry run)")
+	} else {
+		banner("lock")
+	}
+
+	rcpt, err := loadRecipient(*pubPath)
+	if err != nil {
+		return err
+	}
+	protected := map[string]bool{}
+	if abs, err := filepath.Abs(*pubPath); err == nil {
+		protected[abs] = true
+		protected[filepath.Join(filepath.Dir(abs), keyName)] = true
+	}
+
+	failed, done := 0, 0
+	for _, target := range f.Args() {
+		jobs, isDir, err := collectLockJobs(target, protected)
+		if err != nil {
+			failLine(target, err)
+			failed++
+			continue
+		}
+		for _, j := range jobs {
+			if *dry {
+				fmt.Printf("%s %s\n", g.dry, j.rel)
+				continue
+			}
+			out, err := lockFile(j, rcpt, *keep)
+			if err != nil {
+				failLine(j.rel, err)
+				failed++
+				continue
+			}
+			done++
+			okLine(g.lock, j.rel, filepath.Base(out))
+		}
+		if isDir && !*dry && !*keep {
+			removeEmptyDirs(target)
+		}
+	}
+	if !*dry {
+		summary("encrypted", done, failed)
+	}
+	if failed > 0 {
+		return reported{failed}
+	}
+	return nil
+}
+
+func skipForLock(path string, protected map[string]bool) (bool, string) {
+	base := filepath.Base(path)
+	switch {
+	case strings.HasSuffix(strings.ToLower(base), ext):
+		return true, ""
+	case strings.HasPrefix(base, tmpPrefix):
+		return true, ""
+	case base == keyName || base == pubName:
+		return true, "key file"
+	}
+	if abs, err := filepath.Abs(path); err == nil && protected[abs] {
+		return true, "key file"
+	}
+	return false, ""
+}
+
+func collectLockJobs(target string, protected map[string]bool) ([]lockJob, bool, error) {
+	fi, err := os.Lstat(target)
+	if err != nil {
+		return nil, false, err
+	}
+	if fi.Mode().IsRegular() {
+		if skip, why := skipForLock(target, protected); skip {
+			if why == "" {
+				why = "already encrypted"
+			}
+			return nil, false, fmt.Errorf("skipped (%s)", why)
+		}
+		return []lockJob{{src: target, dir: filepath.Dir(target), rel: filepath.Base(target)}}, false, nil
+	}
+	if !fi.IsDir() {
+		return nil, false, errors.New("not a regular file or folder")
+	}
+
+	var jobs []lockJob
+	err = filepath.WalkDir(target, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			skipLine(p, "symlink or special file")
+			return nil
+		}
+		if skip, why := skipForLock(p, protected); skip {
+			if why != "" {
+				skipLine(p, why)
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(target, p)
+		if err != nil {
+			return err
+		}
+		// All .age files go flat into the root folder: sub-folder names
+		// would otherwise leak; the original path is stored encrypted.
+		jobs = append(jobs, lockJob{src: p, dir: target, rel: filepath.ToSlash(rel)})
+		return nil
+	})
+	return jobs, true, err
+}
+
+func lockFile(j lockJob, rcpt age.Recipient, keep bool) (string, error) {
+	in, err := os.Open(j.src)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	fi, err := in.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !fi.Mode().IsRegular() {
+		return "", errors.New("not a regular file")
+	}
+
+	name, err := randomName()
+	if err != nil {
+		return "", err
+	}
+	final := filepath.Join(j.dir, name)
+
+	tmp, err := os.CreateTemp(j.dir, tmpPrefix+"*")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	renamed := false
+	defer func() {
+		if !renamed {
+			tmp.Close()
+			os.Remove(tmpPath)
+		}
+	}()
+
+	// Hash the ciphertext as it is written, to verify it on disk afterwards.
+	h := sha256.New()
+	ew, err := age.Encrypt(io.MultiWriter(tmp, h), rcpt)
+	if err != nil {
+		return "", err
+	}
+	tw := tar.NewWriter(ew)
+	hdr := &tar.Header{
+		Typeflag: tar.TypeReg,
+		Name:     j.rel,
+		Size:     fi.Size(),
+		Mode:     int64(fi.Mode().Perm()),
+		ModTime:  fi.ModTime(),
+		Format:   tar.FormatPAX,
+	}
+	if err := tw.WriteHeader(hdr); err != nil {
+		return "", err
+	}
+	if _, err := io.CopyN(tw, in, fi.Size()); err != nil {
+		return "", fmt.Errorf("read failed (file changed while encrypting?): %w", err)
+	}
+	var probe [1]byte
+	if n, _ := in.Read(probe[:]); n != 0 {
+		return "", errors.New("file grew while encrypting")
+	}
+	if err := tw.Close(); err != nil {
+		return "", err
+	}
+	if err := ew.Close(); err != nil {
+		return "", err
+	}
+	if err := tmp.Sync(); err != nil {
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+
+	if err := verifyHash(tmpPath, h.Sum(nil)); err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(final); err == nil {
+		return "", errors.New("output name collision, retry")
+	}
+	if err := os.Rename(tmpPath, final); err != nil {
+		return "", err
+	}
+	renamed = true
+	syncDir(j.dir)
+
+	if keep {
+		return final, nil
+	}
+	fi2, err := os.Stat(j.src)
+	if err != nil {
+		return final, err
+	}
+	if fi2.Size() != fi.Size() || !fi2.ModTime().Equal(fi.ModTime()) {
+		return final, errors.New("original changed during encryption: encrypted copy kept, original NOT deleted")
+	}
+	in.Close() // required on Windows before deleting
+	if err := os.Remove(j.src); err != nil {
+		return final, fmt.Errorf("encrypted, but could not delete original: %w", err)
+	}
+	return final, nil
+}
+
+// ---------------------------------------------------------------- unlock / ls
+
+func cmdUnlock(args []string) error {
+	f := flag.NewFlagSet("unlock", flag.ExitOnError)
+	keyPath := f.String("k", filepath.Join(defaultKeyDir(), keyName), "private key file")
+	outDir := f.String("o", "", "output folder (default: next to each .age file)")
+	rm := f.Bool("rm", false, "delete each .age file after successful decryption")
+	force := f.Bool("force", false, "overwrite existing files")
+	f.Parse(args)
+	if f.NArg() == 0 {
+		return errors.New("no path given (usage: stego unlock [-k KEY] [-o DIR] [-rm] [-force] PATH...)")
+	}
+	banner("unlock")
+
+	files, err := collectAgeFiles(f.Args())
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return errors.New("no .age files found")
+	}
+	ids, err := loadIdentities(*keyPath)
+	if err != nil {
+		return err
+	}
+
+	failed, done := 0, 0
+	for _, src := range files {
+		dst := *outDir
+		if dst == "" {
+			dst = filepath.Dir(src)
+		}
+		out, err := unlockFile(src, dst, ids, *force)
+		if err != nil {
+			failLine(filepath.Base(src), err)
+			failed++
+			continue
+		}
+		if *rm {
+			if err := os.Remove(src); err != nil {
+				warnLine("%s: decrypted but not removed: %v", filepath.Base(src), err)
+			}
+		}
+		done++
+		okLine(g.unlock, filepath.Base(src), out)
+	}
+	summary("decrypted", done, failed)
+	if failed > 0 {
+		return reported{failed}
+	}
+	return nil
+}
+
+func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	r, err := age.Decrypt(bufio.NewReader(in), ids...)
+	if err != nil {
+		return "", fmt.Errorf("decrypt: %w", err)
+	}
+	tr := tar.NewReader(r)
+	hdr, err := tr.Next()
+	if err != nil {
+		return "", fmt.Errorf("bad content: %w", err)
+	}
+	if hdr.Typeflag != tar.TypeReg {
+		return "", errors.New("bad content: not a regular file entry")
+	}
+	local := filepath.FromSlash(hdr.Name)
+	if !filepath.IsLocal(local) {
+		return "", fmt.Errorf("refusing unsafe path %q", hdr.Name)
+	}
+	dest := filepath.Join(outDir, local)
+	if !force {
+		if _, err := os.Lstat(dest); err == nil {
+			return "", fmt.Errorf("%s already exists (use -force to overwrite)", dest)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+		return "", err
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(dest), tmpPrefix+"*")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	renamed := false
+	defer func() {
+		if !renamed {
+			tmp.Close()
+			os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := io.Copy(tmp, tr); err != nil {
+		return "", fmt.Errorf("decrypt: %w", err)
+	}
+	if _, err := tr.Next(); err != io.EOF {
+		return "", errors.New("bad content: unexpected extra entries")
+	}
+	// Read to the very end so age authenticates the final chunk
+	// (protects against truncated files).
+	if _, err := io.Copy(io.Discard, r); err != nil {
+		return "", fmt.Errorf("decrypt: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	perm := fs.FileMode(hdr.Mode).Perm()
+	if perm == 0 {
+		perm = 0o600
+	}
+	if err := os.Chmod(tmpPath, perm); err != nil {
+		warnLine("%s: cannot set permissions: %v", dest, err)
+	}
+	if err := os.Rename(tmpPath, dest); err != nil {
+		return "", err
+	}
+	renamed = true
+	if err := os.Chtimes(dest, hdr.ModTime, hdr.ModTime); err != nil {
+		warnLine("%s: cannot set modification time: %v", dest, err)
+	}
+	return dest, nil
+}
+
+func cmdLs(args []string) error {
+	f := flag.NewFlagSet("ls", flag.ExitOnError)
+	keyPath := f.String("k", filepath.Join(defaultKeyDir(), keyName), "private key file")
+	f.Parse(args)
+	if f.NArg() == 0 {
+		return errors.New("no path given (usage: stego ls [-k KEY] PATH...)")
+	}
+	banner("ls")
+	files, err := collectAgeFiles(f.Args())
+	if err != nil {
+		return err
+	}
+	ids, err := loadIdentities(*keyPath)
+	if err != nil {
+		return err
+	}
+	type entry struct {
+		src string
+		hdr *tar.Header
+	}
+	var entries []entry
+	failed := 0
+	var total int64
+	for _, src := range files {
+		hdr, err := readHeader(src, ids)
+		if err != nil {
+			failLine(filepath.Base(src), err)
+			failed++
+			continue
+		}
+		total += hdr.Size
+		entries = append(entries, entry{src, hdr})
+	}
+	sort.Slice(entries, func(i, k int) bool { return entries[i].hdr.Name < entries[k].hdr.Name })
+	for _, e := range entries {
+		fmt.Printf("%s %10s  %s  %s  %s %s\n", g.file, humanSize(e.hdr.Size),
+			dim(e.hdr.ModTime.Format("2006-01-02 15:04")), bold(e.hdr.Name),
+			dim(g.back), dim(filepath.Base(e.src)))
+	}
+	fmt.Printf("%s %s\n", g.dino, dim(fmt.Sprintf("%d file(s), %s", len(entries), humanSize(total))))
+	if failed > 0 {
+		return reported{failed}
+	}
+	return nil
+}
+
+func readHeader(src string, ids []age.Identity) (*tar.Header, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+	r, err := age.Decrypt(bufio.NewReader(in), ids...)
+	if err != nil {
+		return nil, err
+	}
+	return tar.NewReader(r).Next()
+}
+
+func collectAgeFiles(targets []string) ([]string, error) {
+	var out []string
+	isAge := func(p string) bool {
+		b := filepath.Base(p)
+		return strings.HasSuffix(strings.ToLower(b), ext) && !strings.HasPrefix(b, tmpPrefix)
+	}
+	for _, t := range targets {
+		fi, err := os.Stat(t)
+		if err != nil {
+			return nil, err
+		}
+		if !fi.IsDir() {
+			if !isAge(t) {
+				return nil, fmt.Errorf("%s is not a %s file", t, ext)
+			}
+			out = append(out, t)
+			continue
+		}
+		err = filepath.WalkDir(t, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.Type().IsRegular() && isAge(p) {
+				out = append(out, p)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// ---------------------------------------------------------------- keys
+
+func readPassphrase(prompt string, confirm bool) (string, error) {
+	if p := os.Getenv(envPass); p != "" {
+		return p, nil
+	}
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) {
+		return "", errors.New("no terminal to read the passphrase from (or set " + envPass + ")")
+	}
+	fmt.Fprintf(os.Stderr, "%s %s", g.pass, prompt)
+	b, err := term.ReadPassword(fd)
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return "", err
+	}
+	p := string(b)
+	if !confirm {
+		return p, nil
+	}
+	if len([]rune(p)) < 12 {
+		return "", errors.New("passphrase too short: use at least 12 characters (better: 5-6 random words)")
+	}
+	fmt.Fprintf(os.Stderr, "%s %s", g.pass, "Repeat passphrase: ")
+	b2, err := term.ReadPassword(fd)
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return "", err
+	}
+	if string(b2) != p {
+		return "", errors.New("passphrases do not match")
+	}
+	return p, nil
+}
+
+func loadRecipient(path string) (age.Recipient, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read public key: %w (run: stego keygen)", err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		r, err := age.ParseX25519Recipient(line)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		return r, nil
+	}
+	return nil, fmt.Errorf("%s: no public key found", path)
+}
+
+func loadIdentities(path string) ([]age.Identity, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read private key: %w", err)
+	}
+	defer f.Close()
+	pass, err := readPassphrase("Passphrase for "+path+": ", false)
+	if err != nil {
+		return nil, err
+	}
+	si, err := age.NewScryptIdentity(pass)
+	if err != nil {
+		return nil, err
+	}
+	r, err := age.Decrypt(armor.NewReader(bufio.NewReader(f)), si)
+	if err != nil {
+		return nil, fmt.Errorf("cannot open private key (wrong passphrase?): %w", err)
+	}
+	ids, err := age.ParseIdentities(r)
+	if err != nil {
+		return nil, fmt.Errorf("bad private key file: %w", err)
+	}
+	return ids, nil
+}
+
+// ---------------------------------------------------------------- helpers
+
+var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
+
+func randomName() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return strings.ToLower(b32.EncodeToString(b)) + ext, nil
+}
+
+func verifyHash(path string, want []byte) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	if !bytes.Equal(h.Sum(nil), want) {
+		return errors.New("verification failed: encrypted file on disk differs from what was written")
+	}
+	return nil
+}
+
+func writeNewFile(path string, data []byte, perm fs.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil {
+		d.Sync() // not supported on every OS/filesystem; best effort
+		d.Close()
+	}
+}
+
+func removeEmptyDirs(root string) {
+	var dirs []string
+	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && p != root {
+			dirs = append(dirs, p)
+		}
+		return nil
+	})
+	sort.Slice(dirs, func(i, k int) bool { return len(dirs[i]) > len(dirs[k]) })
+	for _, d := range dirs {
+		os.Remove(d) // fails harmlessly if not empty
+	}
+}
