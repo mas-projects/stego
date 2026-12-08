@@ -41,6 +41,7 @@ const (
 
 func main() {
 	initUI()
+	handleSignals()
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(2)
@@ -242,8 +243,8 @@ func skipForLock(path string, protected map[string]bool) (bool, string) {
 	switch {
 	case strings.HasSuffix(strings.ToLower(base), ext):
 		return true, ""
-	case strings.HasPrefix(base, tmpPrefix):
-		return true, ""
+	case isTemp(base):
+		return true, "temporary file"
 	case base == keyName || base == pubName:
 		return true, "key file"
 	}
@@ -281,6 +282,10 @@ func collectLockJobs(target string, protected map[string]bool) ([]lockJob, bool,
 		}
 		if !d.Type().IsRegular() {
 			skipLine(p, "symlink or special file")
+			return nil
+		}
+		if isTemp(p) {
+			warnLeftover(p)
 			return nil
 		}
 		if skip, why := skipForLock(p, protected); skip {
@@ -326,11 +331,16 @@ func lockFile(j lockJob, rcpt age.Recipient, keep bool) (string, error) {
 		return "", err
 	}
 	tmpPath := tmp.Name()
+	rmTmp := func() {
+		tmp.Close()
+		os.Remove(tmpPath)
+	}
+	untrack := trackTemp(rmTmp)
 	renamed := false
 	defer func() {
+		untrack()
 		if !renamed {
-			tmp.Close()
-			os.Remove(tmpPath)
+			rmTmp()
 		}
 	}()
 
@@ -511,11 +521,16 @@ func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, err
 	if err != nil {
 		return "", err
 	}
+	rmTmp := func() {
+		tmp.Close()
+		root.Remove(tmpPath)
+	}
+	untrack := trackTemp(rmTmp)
 	renamed := false
 	defer func() {
+		untrack()
 		if !renamed {
-			tmp.Close()
-			root.Remove(tmpPath)
+			rmTmp()
 		}
 	}()
 
@@ -616,7 +631,7 @@ func collectAgeFiles(targets []string) ([]string, error) {
 	var out []string
 	isAge := func(p string) bool {
 		b := filepath.Base(p)
-		return strings.HasSuffix(strings.ToLower(b), ext) && !strings.HasPrefix(b, tmpPrefix)
+		return strings.HasSuffix(strings.ToLower(b), ext) && !isTemp(b)
 	}
 	for _, t := range targets {
 		fi, err := os.Stat(t)
@@ -634,7 +649,11 @@ func collectAgeFiles(targets []string) ([]string, error) {
 			if err != nil {
 				return err
 			}
-			if d.Type().IsRegular() && isAge(p) {
+			switch {
+			case !d.Type().IsRegular():
+			case isTemp(p):
+				warnLeftover(p)
+			case isAge(p):
 				out = append(out, p)
 			}
 			return nil
