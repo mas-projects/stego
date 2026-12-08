@@ -570,10 +570,7 @@ func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, err
 	if err := tmp.Close(); err != nil {
 		return "", err
 	}
-	perm := fs.FileMode(hdr.Mode).Perm()
-	if perm == 0 {
-		perm = 0o600
-	}
+	perm := restoredPerm(hdr.Mode)
 	if err := root.Chmod(tmpPath, perm); err != nil {
 		warnLine("%s: cannot set permissions: %v", dest, err)
 	}
@@ -585,6 +582,17 @@ func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, err
 		warnLine("%s: cannot set modification time: %v", dest, err)
 	}
 	return dest, nil
+}
+
+// restoredPerm returns the permissions to give a decrypted file. The mode
+// comes from the .age file, which anyone with the public key can craft:
+// setuid/setgid/sticky are dropped and group/others never get write access.
+func restoredPerm(mode int64) fs.FileMode {
+	perm := fs.FileMode(mode).Perm() & 0o755
+	if perm&0o600 == 0 {
+		perm |= 0o600 // the owner must be able to read and write it
+	}
+	return perm
 }
 
 // checkStoredName validates the name stored in a .age file, which anyone
