@@ -85,7 +85,8 @@ func usage() {
 
 Usage (flags go BEFORE the paths):
   stego keygen [-dir DIR] [-passphrase-file F]  create key pair
-  stego lock   [-k PUB] [-keep] [-n] PATH...    encrypt files, delete originals
+  stego lock   [-k PUB] [-keep] [-n] [-expect FP] PATH...
+                                                encrypt files, delete originals
   stego unlock [-k KEY] [-o DIR] [-rm] [-force] [-passphrase-file F] PATH...
                                                 decrypt .age files
   stego ls     [-k KEY] [-passphrase-file F] PATH...
@@ -150,8 +151,9 @@ func cmdKeygen(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(ew, "# created: %s\n# public key: %s\n%s\n",
-		time.Now().Format(time.RFC3339), pub, id.String())
+	fp := fingerprint(id.Recipient())
+	fmt.Fprintf(ew, "# created: %s\n# public key: %s\n# fingerprint: %s\n%s\n",
+		time.Now().Format(time.RFC3339), pub, fp, id.String())
 	if err := ew.Close(); err != nil {
 		return err
 	}
@@ -168,10 +170,12 @@ func cmdKeygen(args []string) error {
 
 	fmt.Printf("%s private key  %s %s\n", g.key, bold(safe(keyPath)), dim("(protected by your passphrase)"))
 	fmt.Printf("%s public key   %s\n", g.key, bold(safe(pubPath)))
-	fmt.Printf("   %s\n\n", cyan(pub))
+	fmt.Printf("   %s\n", cyan(pub))
+	fmt.Printf("%s fingerprint  %s\n\n", g.key, cyan(fp))
 	warnLine("Back up %s and remember the passphrase.", keyName)
 	warnLine("Without both, nobody can ever recover your files.")
 	fmt.Println(dim("   Encrypting needs only " + pubName + "; decrypting needs " + keyName + "."))
+	fmt.Println(dim("   Note the fingerprint: lock shows it, and -expect / " + envExpect + " make lock refuse any other key."))
 	return nil
 }
 
@@ -188,9 +192,10 @@ func cmdLock(args []string) error {
 	pubPath := f.String("k", filepath.Join(defaultKeyDir(), pubName), "public key file")
 	keep := f.Bool("keep", false, "keep the original files (do not delete)")
 	dry := f.Bool("n", false, "dry run: only list what would be encrypted")
+	expect := f.String("expect", "", "refuse to encrypt unless the public key has this fingerprint (default $"+envExpect+")")
 	f.Parse(args)
 	if f.NArg() == 0 {
-		return errors.New("no path given (usage: stego lock [-k PUB] [-keep] [-n] PATH...)")
+		return errors.New("no path given (usage: stego lock [-k PUB] [-keep] [-n] [-expect FP] PATH...)")
 	}
 	if *dry {
 		banner("lock (dry run)")
@@ -202,6 +207,15 @@ func cmdLock(args []string) error {
 	if err != nil {
 		return err
 	}
+	pin := expectedFingerprint(*expect)
+	if err := checkExpected(rcpt, pin); err != nil {
+		return err
+	}
+	note := "not pinned: use -expect or " + envExpect
+	if pin != "" {
+		note = "matches the expected fingerprint"
+	}
+	keyLine(fingerprint(rcpt), note)
 	protected := map[string]bool{}
 	if abs, err := filepath.Abs(*pubPath); err == nil {
 		protected[abs] = true
@@ -442,6 +456,9 @@ func cmdUnlock(args []string) error {
 	if err != nil {
 		return err
 	}
+	for _, fp := range identityFingerprints(ids) {
+		keyLine(fp, "")
+	}
 
 	failed, done := 0, 0
 	for _, src := range files {
@@ -590,6 +607,9 @@ func cmdLs(args []string) error {
 	ids, err := loadIdentities(*keyPath, *passFile)
 	if err != nil {
 		return err
+	}
+	for _, fp := range identityFingerprints(ids) {
+		keyLine(fp, "")
 	}
 	type entry struct {
 		src string

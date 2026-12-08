@@ -82,6 +82,19 @@ Esempio di output:
 
 Sul telefono tieni **solo** `stego.pub`: può cifrare ma non decifrare. Se perdi il telefono, i file restano al sicuro.
 
+## Impronta della chiave
+
+`keygen` stampa un'impronta della chiave, ad esempio `8baf-e12b-3810-e41a-c1a2`; `lock`, `unlock` e `ls` la mostrano a ogni avvio. Annotala in un posto sicuro (ad esempio il password manager).
+
+Se qualcuno sostituisce `stego.pub` con la sua chiave, i file cifrati da quel momento li legge lui e non tu, e gli originali vengono cancellati. Per impedirlo, fissa l'impronta attesa: `lock` rifiuta di partire se la chiave è diversa, prima di toccare qualunque file.
+
+```
+stego lock -expect 8baf-e12b-3810-e41a-c1a2 ~/Segreti
+export STEGO_EXPECT=8baf-e12b-3810-e41a-c1a2   # oppure, una volta per tutte, nel profilo della shell
+```
+
+Su un nuovo dispositivo controlla che l'impronta mostrata da `stego lock -n` sia quella annotata.
+
 ## Sicurezza: cosa sapere
 
 1. **Backup della chiave.** Se perdi `stego.key` o la passphrase, nessuno potrà più recuperare i file, nemmeno tu. Tieni 2 copie di `stego.key` offline (ad esempio una chiavetta in cassaforte e il password manager) e **non** metterla nella stessa destinazione dei file `.age`.
