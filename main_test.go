@@ -551,14 +551,14 @@ func writeTestKey(t *testing.T, id *age.X25519Identity, pass string) string {
 
 func TestLsSanitisesNames(t *testing.T) {
 	id, _ := testKeys(t)
-	t.Setenv(envPass, "test passphrase")
 	key := writeTestKey(t, id, "test passphrase")
+	pf := writePassFile(t, "test passphrase\n")
 	dir := t.TempDir()
 	craftAge(t, dir, id.Recipient(),
 		tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: evilName}, []byte("x")})
 
 	var err error
-	out := captureOutput(t, func() { err = cmdLs([]string{"-k", key, dir}) })
+	out := captureOutput(t, func() { err = cmdLs([]string{"-k", key, "-passphrase-file", pf, dir}) })
 	if err != nil {
 		t.Fatalf("ls: %v\n%s", err, out)
 	}

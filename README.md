@@ -54,6 +54,7 @@ Le opzioni vanno **prima** dei percorsi. Opzioni utili:
 - `lock -keep`: cifra senza cancellare gli originali.
 - `unlock -force`: sovrascrive i file esistenti.
 - `-k FILE`: usa una chiave in un percorso diverso da quello predefinito.
+- `-passphrase-file FILE` (`keygen`, `unlock`, `ls`): legge la passphrase da un file invece che dal terminale, utile negli script; `-` legge da stdin. Il file deve essere leggibile solo da te (`chmod 600`). La variabile `STEGO_PASSPHRASE` non è più supportata.
 
 Percorso predefinito delle chiavi: `~/Library/Application Support/stego` (Mac), `%AppData%\stego` (Windows), `~/.config/stego` (Linux, Termux, iSH).
 
@@ -84,7 +85,7 @@ Sul telefono tieni **solo** `stego.pub`: può cifrare ma non decifrare. Se perdi
 ## Sicurezza: cosa sapere
 
 1. **Backup della chiave.** Se perdi `stego.key` o la passphrase, nessuno potrà più recuperare i file, nemmeno tu. Tieni 2 copie di `stego.key` offline (ad esempio una chiavetta in cassaforte e il password manager) e **non** metterla nella stessa destinazione dei file `.age`.
-2. **Passphrase.** Almeno 5–6 parole casuali.
+2. **Passphrase.** Almeno 12 caratteri, meglio 5–6 parole casuali. Non passarla mai come variabile d'ambiente o argomento: resta nella history della shell ed è visibile ad altri processi.
 3. **Cancellazione degli originali.** Su SSD e telefoni nessun programma può garantire la sovrascrittura fisica dei dati cancellati. La protezione vera è la **cifratura del disco**: FileVault su Mac, BitLocker su Windows; telefoni moderni già cifrati di default.
 4. **Prima di cancellare**, stego verifica che il file cifrato su disco sia integro e che l'originale non sia cambiato durante la cifratura. In caso di dubbio l'originale **non** viene cancellato.
 5. **Metadati visibili:** solo il numero dei file e la loro dimensione approssimativa.

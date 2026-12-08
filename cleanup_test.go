@@ -75,11 +75,11 @@ func TestLeftoverTempWarning(t *testing.T) {
 		t.Error("leftover temp file changed or encrypted")
 	}
 
-	t.Setenv(envPass, "test passphrase")
 	key := writeTestKey(t, id, "test passphrase")
+	pf := writePassFile(t, "test passphrase\n")
 	for _, cmd := range []func([]string) error{cmdLs, cmdUnlock} {
 		out := captureOutput(t, func() {
-			if err := cmd([]string{"-k", key, dir}); err != nil {
+			if err := cmd([]string{"-k", key, "-passphrase-file", pf, dir}); err != nil {
 				t.Errorf("%v", err)
 			}
 		})

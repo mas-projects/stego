@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -36,7 +37,8 @@ const (
 	tmpPrefix = ".stego-tmp-"
 	keyName   = "stego.key"
 	pubName   = "stego.pub"
-	envPass   = "STEGO_PASSPHRASE"
+	// legacyEnvPass was removed (#6): it is only detected to warn.
+	legacyEnvPass = "STEGO_PASSPHRASE"
 )
 
 func main() {
@@ -82,11 +84,12 @@ func usage() {
 	fmt.Fprintf(os.Stderr, `%s %s - encrypt files in place with age
 
 Usage (flags go BEFORE the paths):
-  stego keygen [-dir DIR]                       create key pair
+  stego keygen [-dir DIR] [-passphrase-file F]  create key pair
   stego lock   [-k PUB] [-keep] [-n] PATH...    encrypt files, delete originals
-  stego unlock [-k KEY] [-o DIR] [-rm] [-force] PATH...
+  stego unlock [-k KEY] [-o DIR] [-rm] [-force] [-passphrase-file F] PATH...
                                                 decrypt .age files
-  stego ls     [-k KEY] PATH...                 list original names
+  stego ls     [-k KEY] [-passphrase-file F] PATH...
+                                                list original names
   stego version
 
 PATH can be a file or a folder (processed recursively).
@@ -108,6 +111,7 @@ func defaultKeyDir() string {
 func cmdKeygen(args []string) error {
 	f := flag.NewFlagSet("keygen", flag.ExitOnError)
 	dir := f.String("dir", defaultKeyDir(), "folder for "+keyName+" and "+pubName)
+	passFile := f.String("passphrase-file", "", "read the new passphrase from FILE (- for stdin)")
 	f.Parse(args)
 	banner("keygen")
 
@@ -122,7 +126,7 @@ func cmdKeygen(args []string) error {
 		return err
 	}
 
-	pass, err := readPassphrase("New passphrase: ", true)
+	pass, err := readPassphrase("New passphrase: ", *passFile, true)
 	if err != nil {
 		return err
 	}
@@ -139,6 +143,7 @@ func cmdKeygen(args []string) error {
 	if err != nil {
 		return err
 	}
+	sr.SetWorkFactor(scryptWorkFactor)
 	var buf bytes.Buffer
 	aw := armor.NewWriter(&buf)
 	ew, err := age.Encrypt(aw, sr)
@@ -419,9 +424,10 @@ func cmdUnlock(args []string) error {
 	outDir := f.String("o", "", "output folder (default: next to each .age file)")
 	rm := f.Bool("rm", false, "delete each .age file after successful decryption")
 	force := f.Bool("force", false, "overwrite existing files")
+	passFile := f.String("passphrase-file", "", "read the passphrase from FILE (- for stdin)")
 	f.Parse(args)
 	if f.NArg() == 0 {
-		return errors.New("no path given (usage: stego unlock [-k KEY] [-o DIR] [-rm] [-force] PATH...)")
+		return errors.New("no path given (usage: stego unlock [-k KEY] [-o DIR] [-rm] [-force] [-passphrase-file FILE] PATH...)")
 	}
 	banner("unlock")
 
@@ -432,7 +438,7 @@ func cmdUnlock(args []string) error {
 	if len(files) == 0 {
 		return errors.New("no .age files found")
 	}
-	ids, err := loadIdentities(*keyPath)
+	ids, err := loadIdentities(*keyPath, *passFile)
 	if err != nil {
 		return err
 	}
@@ -571,16 +577,17 @@ func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, err
 func cmdLs(args []string) error {
 	f := flag.NewFlagSet("ls", flag.ExitOnError)
 	keyPath := f.String("k", filepath.Join(defaultKeyDir(), keyName), "private key file")
+	passFile := f.String("passphrase-file", "", "read the passphrase from FILE (- for stdin)")
 	f.Parse(args)
 	if f.NArg() == 0 {
-		return errors.New("no path given (usage: stego ls [-k KEY] PATH...)")
+		return errors.New("no path given (usage: stego ls [-k KEY] [-passphrase-file FILE] PATH...)")
 	}
 	banner("ls")
 	files, err := collectAgeFiles(f.Args())
 	if err != nil {
 		return err
 	}
-	ids, err := loadIdentities(*keyPath)
+	ids, err := loadIdentities(*keyPath, *passFile)
 	if err != nil {
 		return err
 	}
@@ -667,13 +674,82 @@ func collectAgeFiles(targets []string) ([]string, error) {
 
 // ---------------------------------------------------------------- keys
 
-func readPassphrase(prompt string, confirm bool) (string, error) {
-	if p := os.Getenv(envPass); p != "" {
-		return p, nil
+// scryptWorkFactor is log2 of the scrypt cost for the private key file
+// (age's default); a variable so tests can lower it.
+var scryptWorkFactor = 18
+
+const (
+	minPassLen  = 12
+	maxPassFile = 4096
+)
+
+// readPassphrase returns the passphrase from passFile ("-" = stdin) or, when
+// passFile is empty, from the terminal. With newKey the passphrase is
+// validated (whatever its source) and, on the terminal, asked twice.
+func readPassphrase(prompt, passFile string, newKey bool) (string, error) {
+	if os.Getenv(legacyEnvPass) != "" {
+		warnLine("%s is no longer supported and is ignored: use -passphrase-file", legacyEnvPass)
 	}
+	var p string
+	var err error
+	if passFile != "" {
+		p, err = readPassFile(passFile)
+	} else {
+		p, err = readPassTerminal(prompt, newKey)
+	}
+	if err != nil {
+		return "", err
+	}
+	if p == "" {
+		return "", errors.New("empty passphrase")
+	}
+	if newKey {
+		if err := validatePassphrase(p); err != nil {
+			return "", err
+		}
+	}
+	return p, nil
+}
+
+func validatePassphrase(p string) error {
+	if len([]rune(p)) < minPassLen {
+		return fmt.Errorf("passphrase too short: use at least %d characters (better: 5-6 random words)", minPassLen)
+	}
+	return nil
+}
+
+// readPassFile reads a passphrase from a file or, for "-", from stdin. Only
+// the final line ending is removed.
+func readPassFile(path string) (string, error) {
+	in := os.Stdin
+	if path != "-" {
+		f, err := os.Open(path)
+		if err != nil {
+			return "", fmt.Errorf("cannot read passphrase file: %w", err)
+		}
+		defer f.Close()
+		if fi, err := f.Stat(); err == nil && runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
+			warnLine("%s is readable by other users (chmod 600 %s)", path, path)
+		}
+		in = f
+	}
+	b, err := io.ReadAll(io.LimitReader(in, maxPassFile+1))
+	if err != nil {
+		return "", fmt.Errorf("cannot read passphrase: %w", err)
+	}
+	if len(b) > maxPassFile {
+		return "", fmt.Errorf("passphrase file larger than %d bytes", maxPassFile)
+	}
+	s := string(b)
+	s = strings.TrimSuffix(s, "\n")
+	s = strings.TrimSuffix(s, "\r")
+	return s, nil
+}
+
+func readPassTerminal(prompt string, confirm bool) (string, error) {
 	fd := int(os.Stdin.Fd())
 	if !term.IsTerminal(fd) {
-		return "", errors.New("no terminal to read the passphrase from (or set " + envPass + ")")
+		return "", errors.New("no terminal to read the passphrase from (use -passphrase-file)")
 	}
 	fmt.Fprintf(os.Stderr, "%s %s", g.pass, safe(prompt))
 	b, err := term.ReadPassword(fd)
@@ -685,8 +761,9 @@ func readPassphrase(prompt string, confirm bool) (string, error) {
 	if !confirm {
 		return p, nil
 	}
-	if len([]rune(p)) < 12 {
-		return "", errors.New("passphrase too short: use at least 12 characters (better: 5-6 random words)")
+	// Validate before asking again, so a short one is refused right away.
+	if err := validatePassphrase(p); err != nil {
+		return "", err
 	}
 	fmt.Fprintf(os.Stderr, "%s %s", g.pass, "Repeat passphrase: ")
 	b2, err := term.ReadPassword(fd)
@@ -719,13 +796,13 @@ func loadRecipient(path string) (age.Recipient, error) {
 	return nil, fmt.Errorf("%s: no public key found", path)
 }
 
-func loadIdentities(path string) ([]age.Identity, error) {
+func loadIdentities(path, passFile string) ([]age.Identity, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read private key: %w", err)
 	}
 	defer f.Close()
-	pass, err := readPassphrase("Passphrase for "+path+": ", false)
+	pass, err := readPassphrase("Passphrase for "+path+": ", passFile, false)
 	if err != nil {
 		return nil, err
 	}
