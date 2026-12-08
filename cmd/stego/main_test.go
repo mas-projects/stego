@@ -65,7 +65,7 @@ func TestRoundTrip(t *testing.T) {
 			t.Errorf("%s: content differs", rel)
 		}
 		fi, _ := os.Stat(p)
-		if fi.Mode().Perm() != 0o640 {
+		if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o640 { // no unix modes on Windows
 			t.Errorf("%s: mode %v, want 0640", rel, fi.Mode().Perm())
 		}
 		if !fi.ModTime().Equal(mtime) {

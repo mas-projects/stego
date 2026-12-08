@@ -42,6 +42,7 @@ func TestRemoveTemps(t *testing.T) {
 	if len(temps.rm) != 0 {
 		t.Errorf("%d cleanups still registered", len(temps.rm))
 	}
+	rmDone() // close it: Windows cannot delete an open file at cleanup
 }
 
 func TestTempTrackedOnlyWhileLive(t *testing.T) {
