@@ -58,7 +58,7 @@ func TestLockKeepsOriginalLinkedDuringEncryption(t *testing.T) {
 	testHookBeforeRemove = func(path string) { hardlink(t, path, filepath.Join(t.TempDir(), "late-link")) }
 	defer func() { testHookBeforeRemove = func(string) {} }()
 
-	_, err = lockFile(lockJob{src: p, dir: dir, rel: "a.txt"}, rcpt, false)
+	_, err = lockFile(lockJob{src: p, dir: dir, rel: "a.txt"}, rcpt, lockOpts{})
 	if err == nil || !strings.Contains(err.Error(), "NOT deleted") {
 		t.Fatalf("original deleted: %v", err)
 	}

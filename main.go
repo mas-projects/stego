@@ -88,7 +88,7 @@ func usage() {
 
 Usage (flags go BEFORE the paths):
   stego keygen [-dir DIR] [-passphrase-file F]  create key pair
-  stego lock   [-k PUB] [-keep] [-n] [-expect FP] PATH...
+  stego lock   [-k PUB] [-keep] [-n] [-no-pad] [-expect FP] PATH...
                                                 encrypt files, delete originals
   stego unlock [-k KEY] [-o DIR] [-rm] [-force] [-passphrase-file F] PATH...
                                                 decrypt .age files
@@ -197,10 +197,11 @@ func cmdLock(args []string) error {
 	pubPath := f.String("k", filepath.Join(defaultKeyDir(), pubName), "public key file")
 	keep := f.Bool("keep", false, "keep the original files (do not delete)")
 	dry := f.Bool("n", false, "dry run: only list what would be encrypted")
+	noPad := f.Bool("no-pad", false, "no padding: the .age size reveals the exact file size")
 	expect := f.String("expect", "", "refuse to encrypt unless the public key has this fingerprint (default $"+envExpect+")")
 	f.Parse(args)
 	if f.NArg() == 0 {
-		return errors.New("no path given (usage: stego lock [-k PUB] [-keep] [-n] [-expect FP] PATH...)")
+		return errors.New("no path given (usage: stego lock [-k PUB] [-keep] [-n] [-no-pad] [-expect FP] PATH...)")
 	}
 	if *dry {
 		banner("lock (dry run)")
@@ -240,7 +241,7 @@ func cmdLock(args []string) error {
 				fmt.Printf("%s %s\n", g.dry, safe(j.rel))
 				continue
 			}
-			out, err := lockFile(j, rcpt, *keep)
+			out, err := lockFile(j, rcpt, lockOpts{keep: *keep, noPad: *noPad})
 			if err != nil {
 				failLine(j.rel, err)
 				failed++
@@ -349,7 +350,12 @@ var (
 	testHookBeforeRemove = func(path string) {}
 )
 
-func lockFile(j lockJob, rcpt age.Recipient, keep bool) (string, error) {
+type lockOpts struct {
+	keep  bool // keep the original
+	noPad bool // no Padmé padding
+}
+
+func lockFile(j lockJob, rcpt age.Recipient, opts lockOpts) (string, error) {
 	// The path may have changed since it was collected: Lstat it, open it
 	// and check both are the same regular file, so a path swapped for a
 	// symlink is never followed (os.Open would).
@@ -373,7 +379,7 @@ func lockFile(j lockJob, rcpt age.Recipient, keep bool) (string, error) {
 	if !fi.Mode().IsRegular() || !os.SameFile(lfi, fi) {
 		return "", errors.New("file replaced while opening it: skipped")
 	}
-	if !keep {
+	if !opts.keep {
 		if err := checkSingleLink(in); err != nil {
 			return "", err
 		}
@@ -409,7 +415,8 @@ func lockFile(j lockJob, rcpt age.Recipient, keep bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tw := tar.NewWriter(ew)
+	cw := &countWriter{w: ew}
+	tw := tar.NewWriter(cw)
 	hdr := &tar.Header{
 		Typeflag: tar.TypeReg,
 		Name:     j.rel,
@@ -430,6 +437,11 @@ func lockFile(j lockJob, rcpt age.Recipient, keep bool) (string, error) {
 	}
 	if err := tw.Close(); err != nil {
 		return "", err
+	}
+	if !opts.noPad {
+		if err := writeZeros(cw, paddedSize(cw.n)-cw.n); err != nil {
+			return "", err
+		}
 	}
 	if err := ew.Close(); err != nil {
 		return "", err
@@ -453,7 +465,7 @@ func lockFile(j lockJob, rcpt age.Recipient, keep bool) (string, error) {
 	renamed = true
 	syncDir(j.dir)
 
-	if keep {
+	if opts.keep {
 		return final, nil
 	}
 	testHookBeforeRemove(j.src)

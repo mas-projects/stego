@@ -54,6 +54,7 @@ Le opzioni vanno **prima** dei percorsi. Opzioni utili:
 
 - `lock -n`: prova a vuoto, mostra cosa verrebbe cifrato.
 - `lock -keep`: cifra senza cancellare gli originali.
+- `lock -no-pad`: niente padding (vedi sotto): il file `.age` rivela la dimensione esatta dell'originale.
 - `unlock -force`: sovrascrive i file esistenti.
 - `-k FILE`: usa una chiave in un percorso diverso da quello predefinito.
 - `-passphrase-file FILE` (`keygen`, `unlock`, `ls`): legge la passphrase da un file invece che dal terminale, utile negli script; `-` legge da stdin. Il file deve essere leggibile solo da te (`chmod 600`). La variabile `STEGO_PASSPHRASE` non è più supportata.
@@ -104,7 +105,7 @@ Su un nuovo dispositivo controlla che l'impronta mostrata da `stego lock -n` sia
 3. **Cancellazione degli originali.** Su SSD e telefoni nessun programma può garantire la sovrascrittura fisica dei dati cancellati. La protezione vera è la **cifratura del disco**: FileVault su Mac, BitLocker su Windows; telefoni moderni già cifrati di default.
 4. **Controlla le copie.** Dopo aver spostato i `.age` (Drive, chiavetta), lancia `stego verify` sulla copia: decifra e controlla ogni file per intero senza scrivere nulla. `ls` legge solo l'inizio dei file e non si accorge di un file troncato o danneggiato.
 5. **Prima di cancellare**, stego verifica che il file cifrato su disco sia integro e che l'originale non sia cambiato durante la cifratura. In caso di dubbio l'originale **non** viene cancellato.
-6. **Metadati visibili:** solo il numero dei file e la loro dimensione approssimativa.
+6. **Metadati visibili:** solo il numero dei file e la loro dimensione approssimativa. Per non rivelare la dimensione esatta, `lock` aggiunge un padding (schema Padmé): al massimo +12%, in media molto meno. Il padding sta dentro la parte cifrata, dopo l'archivio tar, e `tar -x` lo ignora.
 
 ## Recupero senza stego
 
