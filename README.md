@@ -1,0 +1,107 @@
+# 🦕 stego
+
+Cifra i file di una cartella **sul posto**: al posto degli originali restano solo file `.age` illeggibili, che puoi spostare dove vuoi (Google Drive, chiavetta USB, Backblaze, NAS…). Nessun servizio, nessuna sincronizzazione, nessuna dipendenza dalla destinazione.
+
+Il nome viene dallo Stegosauro: in greco *stegos* significa "coperto".
+
+## Crittografia
+
+stego non inventa nulla: usa la libreria **age** di Filippo Valsorda (ex responsabile della crittografia di Go in Google), con un formato pubblico e già sottoposto ad audit.
+
+| Elemento | Scelta |
+|---|---|
+| Cifratura file | X25519 + ChaCha20-Poly1305, a blocchi da 64 KiB autenticati (costruzione STREAM) |
+| Integrità | Ogni blocco è autenticato; manomissioni e troncamenti vengono rilevati |
+| Chiave privata | Protetta da passphrase con scrypt |
+| Nomi dei file | Cifrati: su disco solo nomi casuali da 128 bit (`k3jq….age`) |
+| Sottocartelle | Appiattite: anche la struttura delle cartelle è cifrata |
+
+Per **cifrare** basta la chiave pubblica (`stego.pub`); per **decifrare** servono la chiave privata (`stego.key`) **e** la passphrase.
+
+## Compilazione (una volta)
+
+Serve Go 1.26 o superiore (`brew install go`).
+
+```
+cd stego
+go mod download      # dipendenze verificate con go.sum
+go build -o stego .
+```
+
+Binari per gli altri dispositivi, compilati dal Mac:
+
+```
+GOOS=windows GOARCH=amd64 go build -o stego.exe .
+GOOS=darwin  GOARCH=arm64 go build -o stego-mac .
+GOOS=android GOARCH=arm64 go build -o stego-android .   # Termux
+GOOS=linux   GOARCH=386   go build -o stego-ish .       # iSH su iPhone
+```
+
+## Uso
+
+```
+stego keygen                    # 1. crea le chiavi (una sola volta)
+stego lock ~/Segreti            # 2. cifra: gli originali vengono cancellati
+                                # 3. sposta i file .age dove vuoi
+stego ls ~/Segreti              # 4. elenca il contenuto senza decifrare i file
+stego unlock -rm ~/Segreti      # 5. decifra e cancella i .age
+stego unlock -o ~/Ripristino ~/Download/backup
+```
+
+Le opzioni vanno **prima** dei percorsi. Opzioni utili:
+
+- `lock -n`: prova a vuoto, mostra cosa verrebbe cifrato.
+- `lock -keep`: cifra senza cancellare gli originali.
+- `unlock -force`: sovrascrive i file esistenti.
+- `-k FILE`: usa una chiave in un percorso diverso da quello predefinito.
+
+Percorso predefinito delle chiavi: `~/Library/Application Support/stego` (Mac), `%AppData%\stego` (Windows), `~/.config/stego` (Linux, Termux, iSH).
+
+## Output
+
+Esempio di output:
+
+```
+🦕 stego 1.1.0 · lock
+🔒 Documenti/contratto.pdf  → k43chqa7fsyp3oitp5wm5y2uku.age
+🔒 Foto/2024/IMG_0001.jpg   → s7d72zooztvudzkqwz2h7ebx6q.age
+🎉 2 file(s) encrypted
+```
+
+- Emoji e colori si attivano da soli quando il terminale li supporta: macOS, Linux, Termux, iSH, Windows Terminal, VS Code.
+- Il vecchio prompt di Windows (`cmd.exe` classico), le pipe e la console Linux ricevono testo semplice: `[lock]`, `[FAIL]`…
+- Per forzare la modalità: `STEGO_PLAIN=1` per il testo semplice, `STEGO_FANCY=1` per le emoji, `NO_COLOR=1` per togliere i colori.
+- Il codice di uscita è 0 se tutto è andato bene, 1 se almeno un file è fallito: utile negli script.
+
+## Telefono
+
+- **Android:** installa Termux da F-Droid, poi `termux-setup-storage`. Copia `stego-android` e solo `stego.pub`, e cifra ad esempio `~/storage/shared/Segreti`.
+- **iPhone:** nell'app iSH copia `stego-ish` e `stego.pub`. iSH è lento (emula x86): va bene per documenti, non per gigabyte di foto.
+
+Sul telefono tieni **solo** `stego.pub`: può cifrare ma non decifrare. Se perdi il telefono, i file restano al sicuro.
+
+## Sicurezza: cosa sapere
+
+1. **Backup della chiave.** Se perdi `stego.key` o la passphrase, nessuno potrà più recuperare i file, nemmeno tu. Tieni 2 copie di `stego.key` offline (ad esempio una chiavetta in cassaforte e il password manager) e **non** metterla nella stessa destinazione dei file `.age`.
+2. **Passphrase.** Almeno 5–6 parole casuali.
+3. **Cancellazione degli originali.** Su SSD e telefoni nessun programma può garantire la sovrascrittura fisica dei dati cancellati. La protezione vera è la **cifratura del disco**: FileVault su Mac, BitLocker su Windows; telefoni moderni già cifrati di default.
+4. **Prima di cancellare**, stego verifica che il file cifrato su disco sia integro e che l'originale non sia cambiato durante la cifratura. In caso di dubbio l'originale **non** viene cancellato.
+5. **Metadati visibili:** solo il numero dei file e la loro dimensione approssimativa.
+
+## Recupero senza stego
+
+Ogni `.age` è un file age standard che contiene un archivio tar con un solo file. Se un giorno stego non esistesse più:
+
+```
+age -d -i stego.key FILE.age | tar -x
+```
+
+`age` è disponibile ovunque: `brew install age`, `winget install FiloSottile.age`, `apt install age`, `pkg install age` (Termux).
+
+## Prima prova consigliata
+
+```
+mkdir /tmp/prova && echo ciao > /tmp/prova/a.txt
+stego lock /tmp/prova && ls /tmp/prova
+stego unlock -rm /tmp/prova && cat /tmp/prova/a.txt
+```
