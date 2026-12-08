@@ -57,7 +57,7 @@ Le opzioni possono stare prima o dopo i percorsi (`stego lock ~/Segreti -n`). Un
 - `lock -no-pad`: niente padding (vedi sotto): il file `.age` rivela la dimensione esatta dell'originale.
 - `unlock -force`: sovrascrive i file esistenti.
 - `-k FILE`: usa una chiave in un percorso diverso da quello predefinito.
-- `-passphrase-file FILE` (`keygen`, `unlock`, `ls`): legge la passphrase da un file invece che dal terminale, utile negli script; `-` legge da stdin. Il file deve essere leggibile solo da te (`chmod 600`). La variabile `STEGO_PASSPHRASE` non è più supportata.
+- `-passphrase-file FILE` (`keygen`, `unlock`, `ls`, `verify`): legge la passphrase da un file invece che dal terminale, utile negli script; `-` legge da stdin. Il file deve essere leggibile solo da te (`chmod 600`). La variabile `STEGO_PASSPHRASE` non è più supportata.
 
 Percorso predefinito delle chiavi: `~/Library/Application Support/stego` (Mac), `%AppData%\stego` (Windows), `~/.config/stego` (Linux, Termux, iSH).
 
@@ -97,6 +97,27 @@ export STEGO_EXPECT=8baf-e12b-3810-e41a-c1a2   # oppure, una volta per tutte, ne
 ```
 
 Su un nuovo dispositivo controlla che l'impronta mostrata da `stego lock -n` sia quella annotata.
+
+## Modello di minaccia
+
+**Da cosa ti protegge stego**
+
+- Chi ottiene i file `.age` (un account Drive violato, una chiavetta persa, un backup copiato) non legge né il contenuto né i nomi dei file né la struttura delle cartelle, e conosce solo la dimensione approssimativa (padding).
+- Neanche in futuro, con un computer quantistico: le chiavi sono ibride post-quantum.
+- Un file `.age` manomesso, troncato o sostituito con dati casuali viene rifiutato; `stego verify` lo scopre senza scrivere nulla.
+- Un file `.age` costruito apposta da qualcuno non può scrivere fuori dalla cartella di destinazione (nemmeno con link simbolici o nomi come `../`), non sovrascrive altri `.age`, non dà permessi larghi ai file e non può manipolare il terminale con sequenze di escape.
+- Un `stego.pub` sostituito viene scoperto dall'impronta, e bloccato con `-expect` / `STEGO_EXPECT`.
+- Un `stego.key` rubato non basta: serve la passphrase, e ogni tentativo costa circa 1 GiB di RAM e qualche secondo.
+- Durante `lock` e `unlock` un'interruzione (Ctrl-C) non lascia copie in chiaro; un file sostituito o con più hard link non viene cancellato.
+
+**Da cosa NON ti protegge**
+
+- **Un dispositivo compromesso.** Un malware o un keylogger sul computer dove decifri vede i file e la passphrase. stego protegge i file *a riposo*, non un sistema già violato.
+- **Chi ha `stego.pub` può creare file `.age` validi.** age non firma i file: un `.age` non prova chi l'ha creato. stego impedisce che un file del genere faccia danni, ma non può dirti se il *contenuto* è tuo. Tratta `stego.pub` come semi-segreta e controlla i file decifrati che non ti aspetti.
+- **Una passphrase debole.** Con `stego.key` e una passphrase indovinabile, i file sono leggibili.
+- **La perdita delle chiavi.** Senza `stego.key` e passphrase nessuno, nemmeno tu, recupera i file.
+- **I resti degli originali su disco.** Su SSD e telefoni i file cancellati possono restare leggibili: serve la cifratura del disco (FileVault, BitLocker).
+- **Alcuni metadati**: il numero dei file, la loro dimensione approssimativa e le date dei file `.age`.
 
 ## Sicurezza: cosa sapere
 
