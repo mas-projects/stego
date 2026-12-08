@@ -17,8 +17,10 @@ func padme(l int64) int64 {
 	if l < 2 {
 		return l
 	}
+	// #nosec G115 -- l >= 2 and e >= 1 here: both conversions are exact.
 	e := int64(bits.Len64(uint64(l))) - 1 // floor(log2 l)
-	s := int64(bits.Len64(uint64(e)))     // floor(log2 e) + 1
+	// #nosec G115 -- see above.
+	s := int64(bits.Len64(uint64(e))) // floor(log2 e) + 1
 	mask := int64(1)<<(e-s) - 1
 	return (l + mask) &^ mask
 }

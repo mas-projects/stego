@@ -12,7 +12,7 @@ import (
 )
 
 // LegacyEnvPass was removed (#6): it is only detected to warn.
-const LegacyEnvPass = "STEGO_PASSPHRASE"
+const LegacyEnvPass = "STEGO_PASSPHRASE" // #nosec G101 -- a variable name, not a credential
 
 const (
 	MinPassLen  = 12

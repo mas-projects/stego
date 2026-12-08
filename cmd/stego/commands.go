@@ -20,7 +20,7 @@ import (
 func parseArgs(f *flag.FlagSet, args []string) []string {
 	var paths []string
 	for {
-		f.Parse(args) // flag.ExitOnError: exits on a bad flag
+		_ = f.Parse(args) // flag.ExitOnError: exits on a bad flag, never returns one
 		rest := f.Args()
 		if len(rest) == 0 {
 			return paths

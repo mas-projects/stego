@@ -1,6 +1,8 @@
 package vault
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,8 +76,10 @@ func newTempFile(f *os.File, path string, remove func(string) error) *tempFile {
 }
 
 func (t *tempFile) discard() {
-	t.File.Close() // may already be closed
-	t.remove(t.path)
+	_ = t.File.Close() // may already be closed
+	if err := t.remove(t.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		ui.WarnLine("%s: temporary file NOT removed, it may contain plaintext: delete it (%v)", t.path, err)
+	}
 }
 
 // Keep marks the file as renamed: Done leaves it alone.
