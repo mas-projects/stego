@@ -1,8 +1,11 @@
 package vault
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"filippo.io/age"
@@ -39,6 +42,7 @@ func TestRemoveTemps(t *testing.T) {
 	if len(temps.rm) != 0 {
 		t.Errorf("%d cleanups still registered", len(temps.rm))
 	}
+	rmDone() // close it: Windows cannot delete an open file at cleanup
 }
 
 func TestTempTrackedOnlyWhileLive(t *testing.T) {
@@ -52,5 +56,23 @@ func TestTempTrackedOnlyWhileLive(t *testing.T) {
 	}
 	if n := len(temps.rm); n != 0 {
 		t.Errorf("%d temp cleanups still registered after lock/unlock", n)
+	}
+}
+
+func TestTempRemovalFailureWarns(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), TmpPrefix+"*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := newTempFile(f, f.Name(), func(string) error { return errors.New("permission denied") })
+	out := testutil.CaptureOutput(t, tmp.Done)
+	if !strings.Contains(out, "NOT removed") || !strings.Contains(out, "plaintext") {
+		t.Errorf("no warning when a temp file cannot be removed: %q", out)
+	}
+	// Already gone (renamed or removed): no warning.
+	f2, _ := os.CreateTemp(t.TempDir(), TmpPrefix+"*")
+	tmp2 := newTempFile(f2, f2.Name(), func(string) error { return fs.ErrNotExist })
+	if out := testutil.CaptureOutput(t, tmp2.Done); out != "" {
+		t.Errorf("unexpected warning: %q", out)
 	}
 }

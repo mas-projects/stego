@@ -9,11 +9,15 @@ go build -o stego ./cmd/stego
 go vet ./... && GOOS=windows go vet ./...
 go test -race ./...          # ~12 s: includes an end-to-end signal test
 go test -short ./...         # skips it
+go test -run '^$' -fuzz FuzzUnlockFile -fuzztime 60s -fuzzminimizetime 5s ./internal/vault/
+PATH=<dir with stego, age, age-plugin-batchpass>:$PATH scripts/recovery-test.sh
 ```
+
+CI (`.github/workflows/ci.yml`, actions pinned by SHA, Dependabot weekly): tests with `-race` on Linux/macOS/Windows; lint job (gofmt, `go mod tidy -diff`, bidi characters, `GOOS=windows go vet`, staticcheck, govulncheck, gosec with G304 excluded, cross-build of every release target); 60 s fuzz; recovery with the age CLI v1.3.0 (minimum promised in README) and GNU tar. Tool versions are pinned in the workflow `env`. Deliberate lint exceptions are annotated in code (`//lint:ignore`, `#nosec <rule> -- reason`).
 
 Module: `github.com/mas-projects/stego`. Version: `version` constant in `cmd/stego/main.go` (currently 0.2.0) = the last milestone completed on `main`; bump it in the PR that closes a milestone.
 
-Minimum Go: 1.26 (required by `golang.org/x/crypto`). `go.sum` is committed: never build without it.
+Minimum Go: 1.26 (required by `golang.org/x/crypto`); `toolchain go1.27.4` in go.mod so builds embed a patched standard library. `go.sum` is committed: never build without it.
 
 ## Layout
 

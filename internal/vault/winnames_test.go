@@ -1,6 +1,9 @@
 package vault
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
 
 func TestWindowsNameProblem(t *testing.T) {
 	bad := []string{
@@ -29,9 +32,12 @@ func TestStoredNameWindowsRulesOnlyOnWindows(t *testing.T) {
 	old := isWindows
 	defer func() { isWindows = old }()
 
-	isWindows = false
-	if _, err := checkStoredName("notes:2024.txt"); err != nil {
-		t.Errorf("colon refused off Windows: %v", err)
+	// On real Windows filepath.IsLocal refuses "a:b" by itself.
+	if runtime.GOOS != "windows" {
+		isWindows = false
+		if _, err := checkStoredName("notes:2024.txt"); err != nil {
+			t.Errorf("colon refused off Windows: %v", err)
+		}
 	}
 	isWindows = true
 	for _, n := range []string{"notes:2024.txt", "sub/NUL.txt", "x."} {

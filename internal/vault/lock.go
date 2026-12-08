@@ -236,7 +236,7 @@ func LockFile(j Job, rcpt age.Recipient, opts LockOpts) (string, error) {
 	if err := checkSingleLink(in); err != nil {
 		return final, fmt.Errorf("encrypted copy kept, original NOT deleted: %w", err)
 	}
-	in.Close() // required on Windows before deleting
+	_ = in.Close() // required on Windows before deleting; read-only, nothing to flush
 	if err := os.Remove(j.Src); err != nil {
 		return final, fmt.Errorf("encrypted, but could not delete original: %w", err)
 	}

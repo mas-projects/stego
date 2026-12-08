@@ -33,7 +33,7 @@ func openStored(src string, ids []age.Identity) (*storedFile, error) {
 		return nil, err
 	}
 	if s.local, err = checkStoredName(s.hdr.Name); err != nil {
-		s.Close()
+		_ = s.Close()
 		return nil, err
 	}
 	return s, nil
@@ -48,7 +48,7 @@ func openEntry(src string, ids []age.Identity) (*storedFile, error) {
 	}
 	s := &storedFile{f: f}
 	if err := s.readEntry(ids); err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, err
 	}
 	return s, nil
@@ -155,6 +155,8 @@ func UnlockFile(src, outDir string, ids []age.Identity, force bool) (string, err
 // comes from the .age file, which anyone with the public key can craft:
 // setuid/setgid/sticky are dropped and group/others never get write access.
 func restoredPerm(mode int64) fs.FileMode {
+	// #nosec G115 -- truncating a crafted mode is harmless: only the
+	// permission bits are kept, then masked.
 	perm := fs.FileMode(mode).Perm() & 0o755
 	if perm&0o600 == 0 {
 		perm |= 0o600 // the owner must be able to read and write it

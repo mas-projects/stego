@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  STATICCHECK: honnef.co/go/tools/cmd/staticcheck@v0.8.2
+  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.10.0
+  GOSEC: github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+  # Minimum age CLI version the README promises for recovery.
+  AGE: filippo.io/age/cmd/...@v1.3.0
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: go.mod and go.sum tidy
+        run: go mod tidy -diff
+      - name: no bidi control characters in sources (Trojan Source, CVE-2021-42574)
+        run: |
+          if LC_ALL=C grep -rnP '\xe2\x80[\xaa-\xae]|\xe2\x81[\xa6-\xa9]' --include='*.go' .; then
+            exit 1
+          fi
+      - name: go vet (windows)
+        run: GOOS=windows go vet ./...
+      - name: staticcheck
+        run: go run "$STATICCHECK" ./...
+      - name: govulncheck
+        run: go run "$GOVULNCHECK" ./...
+      # G304 (file path from a variable) is excluded: stego is a file tool and
+      # every path comes from the user. Other findings are fixed or annotated
+      # with "#nosec <rule> -- reason".
+      - name: gosec
+        run: go run "$GOSEC" -exclude=G304 -exclude-dir=internal/testutil -tests=false ./...
+      - name: cross-build every release target
+        run: |
+          for t in darwin/arm64 darwin/amd64 windows/amd64 linux/amd64 linux/386 android/arm64; do
+            echo "$t"
+            CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -o /dev/null ./cmd/stego
+          done
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Minimisation is capped: the default (60 s) stalls a short run.
+      - run: go test -run '^$' -fuzz FuzzUnlockFile -fuzztime 60s -fuzzminimizetime 5s ./internal/vault/
+
+  recovery:
+    name: recovery without stego (age CLI + GNU tar)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: install stego and the age CLI
+        run: |
+          go install ./cmd/stego
+          go install "$AGE"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - run: scripts/recovery-test.sh

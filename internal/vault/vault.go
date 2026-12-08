@@ -64,8 +64,8 @@ func verifyHash(path string, want []byte) error {
 
 func syncDir(dir string) {
 	if d, err := os.Open(dir); err == nil {
-		d.Sync() // not supported on every OS/filesystem; best effort
-		d.Close()
+		_ = d.Sync() // not supported on every OS/filesystem; best effort
+		_ = d.Close()
 	}
 }
 
@@ -82,6 +82,6 @@ func RemoveEmptyDirs(root string) {
 	})
 	sort.Slice(dirs, func(i, k int) bool { return len(dirs[i]) > len(dirs[k]) })
 	for _, d := range dirs {
-		os.Remove(d) // fails harmlessly if not empty
+		_ = os.Remove(d) // fails harmlessly if not empty
 	}
 }

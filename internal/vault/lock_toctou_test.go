@@ -3,6 +3,7 @@ package vault
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -85,6 +86,11 @@ func TestLockKeepsOriginalReplacedDuringEncryption(t *testing.T) {
 			other := path + ".new"
 			testutil.WriteFile(t, other, []byte("XXXX"), 0o600, mtime)
 			if err := os.Rename(other, path); err != nil {
+				if runtime.GOOS == "windows" {
+					// Windows refuses to replace a file that is open (lock
+					// holds it), so this swap cannot happen there.
+					t.Skipf("cannot replace an open file on Windows: %v", err)
+				}
 				t.Fatal(err)
 			}
 		},

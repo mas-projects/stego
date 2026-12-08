@@ -100,17 +100,23 @@ func LoadIdentities(path, passFile string) ([]age.Identity, error) {
 	return ids, nil
 }
 
-func writeNewFile(path string, data []byte, perm fs.FileMode) error {
+// writeNewFile creates path (never overwriting) with data. On failure the
+// partial file is removed, so a later keygen is not blocked by it.
+func writeNewFile(path string, data []byte, perm fs.FileMode) (err error) {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
+	defer func() {
+		if err != nil {
+			_ = f.Close()
+			_ = os.Remove(path)
+		}
+	}()
+	if _, err = f.Write(data); err != nil {
 		return err
 	}
-	if err := f.Sync(); err != nil {
-		f.Close()
+	if err = f.Sync(); err != nil {
 		return err
 	}
 	return f.Close()
