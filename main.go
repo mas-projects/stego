@@ -59,6 +59,8 @@ func main() {
 		err = cmdUnlock(os.Args[2:])
 	case "ls":
 		err = cmdLs(os.Args[2:])
+	case "verify":
+		err = cmdVerify(os.Args[2:])
 	case "version":
 		fmt.Printf("%s stego %s\n", g.dino, version)
 	case "help", "-h", "--help":
@@ -92,6 +94,8 @@ Usage (flags go BEFORE the paths):
                                                 decrypt .age files
   stego ls     [-k KEY] [-passphrase-file F] PATH...
                                                 list original names
+  stego verify [-k KEY] [-passphrase-file F] PATH...
+                                                fully decrypt and check, write nothing
   stego version
 
 PATH can be a file or a folder (processed recursively).
@@ -533,28 +537,68 @@ func cmdUnlock(args []string) error {
 	return nil
 }
 
+// storedFile is a .age file being decrypted: its single tar entry, already
+// checked, and the content still to read.
+type storedFile struct {
+	f     *os.File
+	r     io.Reader // decrypted stream
+	tr    *tar.Reader
+	hdr   *tar.Header
+	local string // checked stored name, as a local path
+}
+
+// openStored decrypts src and checks its tar entry: exactly one regular
+// file with a safe name. Read the content from s.tr, then call Finish.
+func openStored(src string, ids []age.Identity) (*storedFile, error) {
+	f, err := os.Open(src)
+	if err != nil {
+		return nil, err
+	}
+	s := &storedFile{f: f}
+	if err := s.open(ids); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *storedFile) open(ids []age.Identity) error {
+	var err error
+	if s.r, err = age.Decrypt(bufio.NewReader(s.f), ids...); err != nil {
+		return fmt.Errorf("decrypt: %w", err)
+	}
+	s.tr = tar.NewReader(s.r)
+	if s.hdr, err = s.tr.Next(); err != nil {
+		return fmt.Errorf("bad content: %w", err)
+	}
+	if s.hdr.Typeflag != tar.TypeReg {
+		return errors.New("bad content: not a regular file entry")
+	}
+	s.local, err = checkStoredName(s.hdr.Name)
+	return err
+}
+
+// Finish checks there is nothing after the entry and reads to the very end,
+// so age authenticates the final chunk (truncation, trailing data).
+func (s *storedFile) Finish() error {
+	if _, err := s.tr.Next(); err != io.EOF {
+		return errors.New("bad content: unexpected extra entries")
+	}
+	if _, err := io.Copy(io.Discard, s.r); err != nil {
+		return fmt.Errorf("decrypt: %w", err)
+	}
+	return nil
+}
+
+func (s *storedFile) Close() error { return s.f.Close() }
+
 func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, error) {
-	in, err := os.Open(src)
+	s, err := openStored(src, ids)
 	if err != nil {
 		return "", err
 	}
-	defer in.Close()
-	r, err := age.Decrypt(bufio.NewReader(in), ids...)
-	if err != nil {
-		return "", fmt.Errorf("decrypt: %w", err)
-	}
-	tr := tar.NewReader(r)
-	hdr, err := tr.Next()
-	if err != nil {
-		return "", fmt.Errorf("bad content: %w", err)
-	}
-	if hdr.Typeflag != tar.TypeReg {
-		return "", errors.New("bad content: not a regular file entry")
-	}
-	local, err := checkStoredName(hdr.Name)
-	if err != nil {
-		return "", err
-	}
+	defer s.Close()
+	hdr, local := s.hdr, s.local
 	dest := filepath.Join(outDir, local)
 
 	// Every write goes through an os.Root: symlinks or ".." that would lead
@@ -600,16 +644,11 @@ func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, err
 		}
 	}()
 
-	if _, err := io.Copy(tmp, tr); err != nil {
+	if _, err := io.Copy(tmp, s.tr); err != nil {
 		return "", fmt.Errorf("decrypt: %w", err)
 	}
-	if _, err := tr.Next(); err != io.EOF {
-		return "", errors.New("bad content: unexpected extra entries")
-	}
-	// Read to the very end so age authenticates the final chunk
-	// (protects against truncated files).
-	if _, err := io.Copy(io.Discard, r); err != nil {
-		return "", fmt.Errorf("decrypt: %w", err)
+	if err := s.Finish(); err != nil {
+		return "", err
 	}
 	if err := tmp.Sync(); err != nil {
 		return "", err
@@ -664,6 +703,68 @@ func checkStoredName(name string) (string, error) {
 		return "", fmt.Errorf("refusing reserved name %q", name)
 	}
 	return local, nil
+}
+
+// cmdVerify fully decrypts and checks every .age file without writing
+// anything: use it on a copy (Drive, USB) before trusting it as a backup.
+func cmdVerify(args []string) error {
+	f := flag.NewFlagSet("verify", flag.ExitOnError)
+	keyPath := f.String("k", filepath.Join(defaultKeyDir(), keyName), "private key file")
+	passFile := f.String("passphrase-file", "", "read the passphrase from FILE (- for stdin)")
+	f.Parse(args)
+	if f.NArg() == 0 {
+		return errors.New("no path given (usage: stego verify [-k KEY] [-passphrase-file FILE] PATH...)")
+	}
+	banner("verify")
+	files, err := collectAgeFiles(f.Args())
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return errors.New("no .age files found")
+	}
+	warnKeyNextToFiles(files)
+	ids, err := loadIdentities(*keyPath, *passFile)
+	if err != nil {
+		return err
+	}
+	showIdentities(ids)
+
+	failed, done := 0, 0
+	for _, src := range files {
+		name, err := verifyFile(src, ids)
+		if err != nil {
+			failLine(filepath.Base(src), err)
+			failed++
+			continue
+		}
+		done++
+		okLine(g.ok, filepath.Base(src), name)
+	}
+	summary("verified", done, failed)
+	if failed > 0 {
+		return reported{failed}
+	}
+	return nil
+}
+
+func verifyFile(src string, ids []age.Identity) (string, error) {
+	s, err := openStored(src, ids)
+	if err != nil {
+		return "", err
+	}
+	defer s.Close()
+	n, err := io.Copy(io.Discard, s.tr)
+	if err != nil {
+		return "", fmt.Errorf("decrypt: %w", err)
+	}
+	if n != s.hdr.Size {
+		return "", fmt.Errorf("bad content: %d bytes, header says %d", n, s.hdr.Size)
+	}
+	if err := s.Finish(); err != nil {
+		return "", err
+	}
+	return s.hdr.Name, nil
 }
 
 func cmdLs(args []string) error {
