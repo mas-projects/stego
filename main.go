@@ -477,25 +477,42 @@ func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, err
 		return "", fmt.Errorf("refusing unsafe path %q", hdr.Name)
 	}
 	dest := filepath.Join(outDir, local)
-	if !force {
-		if _, err := os.Lstat(dest); err == nil {
-			return "", fmt.Errorf("%s already exists (use -force to overwrite)", dest)
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+
+	// Every write goes through an os.Root: symlinks or ".." that would lead
+	// outside outDir are refused by the OS, not just checked lexically.
+	// The .age files (and the folder they sit in) may come from anyone
+	// holding the public key.
+	if err := os.MkdirAll(outDir, 0o700); err != nil {
 		return "", err
 	}
-
-	tmp, err := os.CreateTemp(filepath.Dir(dest), tmpPrefix+"*")
+	root, err := os.OpenRoot(outDir)
 	if err != nil {
 		return "", err
 	}
-	tmpPath := tmp.Name()
+	defer root.Close()
+	if !force {
+		if _, err := root.Lstat(local); err == nil {
+			return "", fmt.Errorf("%s already exists (use -force to overwrite)", dest)
+		}
+	}
+	if err := root.MkdirAll(filepath.Dir(local), 0o700); err != nil {
+		return "", err
+	}
+
+	tmpName, err := randomTmpName()
+	if err != nil {
+		return "", err
+	}
+	tmpPath := filepath.Join(filepath.Dir(local), tmpName)
+	tmp, err := root.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
 	renamed := false
 	defer func() {
 		if !renamed {
 			tmp.Close()
-			os.Remove(tmpPath)
+			root.Remove(tmpPath)
 		}
 	}()
 
@@ -520,14 +537,14 @@ func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, err
 	if perm == 0 {
 		perm = 0o600
 	}
-	if err := os.Chmod(tmpPath, perm); err != nil {
+	if err := root.Chmod(tmpPath, perm); err != nil {
 		warnLine("%s: cannot set permissions: %v", dest, err)
 	}
-	if err := os.Rename(tmpPath, dest); err != nil {
+	if err := root.Rename(tmpPath, local); err != nil {
 		return "", err
 	}
 	renamed = true
-	if err := os.Chtimes(dest, hdr.ModTime, hdr.ModTime); err != nil {
+	if err := root.Chtimes(local, hdr.ModTime, hdr.ModTime); err != nil {
 		warnLine("%s: cannot set modification time: %v", dest, err)
 	}
 	return dest, nil
@@ -715,6 +732,16 @@ func randomName() (string, error) {
 		return "", err
 	}
 	return strings.ToLower(b32.EncodeToString(b)) + ext, nil
+}
+
+// randomTmpName returns a fresh temp file name, for places where
+// os.CreateTemp is not available (os.Root).
+func randomTmpName() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return tmpPrefix + strings.ToLower(b32.EncodeToString(b)), nil
 }
 
 func verifyHash(path string, want []byte) error {
