@@ -326,6 +326,19 @@ func collectLockJobs(target string, protected map[string]bool) ([]lockJob, bool,
 	return jobs, true, err
 }
 
+// checkSingleLink refuses files with more than one hard link: deleting one
+// name would leave the plaintext readable through the others.
+func checkSingleLink(f *os.File) error {
+	n, err := linkCount(f)
+	if err != nil {
+		return fmt.Errorf("cannot count hard links: %w", err)
+	}
+	if n > 1 {
+		return fmt.Errorf("file has %d hard links: deleting it would leave the data readable through the others (remove the other links, or use -keep)", n)
+	}
+	return nil
+}
+
 // Test hooks: run between the checks lock does and the action they guard.
 var (
 	testHookBeforeOpen   = func(path string) {}
@@ -355,6 +368,11 @@ func lockFile(j lockJob, rcpt age.Recipient, keep bool) (string, error) {
 	}
 	if !fi.Mode().IsRegular() || !os.SameFile(lfi, fi) {
 		return "", errors.New("file replaced while opening it: skipped")
+	}
+	if !keep {
+		if err := checkSingleLink(in); err != nil {
+			return "", err
+		}
 	}
 
 	name, err := randomName()
@@ -448,6 +466,9 @@ func lockFile(j lockJob, rcpt age.Recipient, keep bool) (string, error) {
 	}
 	if fi2.Size() != fi.Size() || !fi2.ModTime().Equal(fi.ModTime()) {
 		return final, errors.New("original changed during encryption: encrypted copy kept, original NOT deleted")
+	}
+	if err := checkSingleLink(in); err != nil {
+		return final, fmt.Errorf("encrypted copy kept, original NOT deleted: %w", err)
 	}
 	in.Close() // required on Windows before deleting
 	if err := os.Remove(j.src); err != nil {
