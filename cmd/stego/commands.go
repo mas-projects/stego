@@ -15,11 +15,31 @@ import (
 	"github.com/mas-projects/stego/internal/vault"
 )
 
+// parseArgs parses f's flags anywhere among args and returns the paths, in
+// order. Everything after "--" is a path, even if it starts with "-".
+func parseArgs(f *flag.FlagSet, args []string) []string {
+	var paths []string
+	for {
+		f.Parse(args) // flag.ExitOnError: exits on a bad flag
+		rest := f.Args()
+		if len(rest) == 0 {
+			return paths
+		}
+		if consumed := len(args) - len(rest); consumed > 0 && args[consumed-1] == "--" {
+			return append(paths, rest...)
+		}
+		paths = append(paths, rest[0])
+		args = rest[1:]
+	}
+}
+
 func cmdKeygen(args []string) error {
 	f := flag.NewFlagSet("keygen", flag.ExitOnError)
 	dir := f.String("dir", keys.DefaultDir(), "folder for "+keys.KeyName+" and "+keys.PubName)
 	passFile := f.String("passphrase-file", "", "read the new passphrase from FILE (- for stdin)")
-	f.Parse(args)
+	if extra := parseArgs(f, args); len(extra) > 0 {
+		return fmt.Errorf("unexpected argument %q (keygen takes no paths)", extra[0])
+	}
 	ui.Banner("keygen")
 
 	k, err := keys.Generate(*dir, func() (string, error) {
@@ -48,8 +68,8 @@ func cmdLock(args []string) error {
 	dry := f.Bool("n", false, "dry run: only list what would be encrypted")
 	noPad := f.Bool("no-pad", false, "no padding: the .age size reveals the exact file size")
 	expect := f.String("expect", "", "refuse to encrypt unless the public key has this fingerprint (default $"+envExpect+")")
-	f.Parse(args)
-	if f.NArg() == 0 {
+	paths := parseArgs(f, args)
+	if len(paths) == 0 {
 		return errors.New("no path given (usage: stego lock [-k PUB] [-keep] [-n] [-no-pad] [-expect FP] PATH...)")
 	}
 	if *dry {
@@ -78,7 +98,7 @@ func cmdLock(args []string) error {
 	}
 
 	failed, done := 0, 0
-	for _, target := range f.Args() {
+	for _, target := range paths {
 		jobs, isDir, err := vault.CollectLockJobs(target, protected)
 		if err != nil {
 			ui.FailLine(target, err)
@@ -119,13 +139,13 @@ func cmdUnlock(args []string) error {
 	rm := f.Bool("rm", false, "delete each .age file after successful decryption")
 	force := f.Bool("force", false, "overwrite existing files")
 	passFile := f.String("passphrase-file", "", "read the passphrase from FILE (- for stdin)")
-	f.Parse(args)
-	if f.NArg() == 0 {
+	paths := parseArgs(f, args)
+	if len(paths) == 0 {
 		return errors.New("no path given (usage: stego unlock [-k KEY] [-o DIR] [-rm] [-force] [-passphrase-file FILE] PATH...)")
 	}
 	ui.Banner("unlock")
 
-	files, err := vault.CollectAgeFiles(f.Args())
+	files, err := vault.CollectAgeFiles(paths)
 	if err != nil {
 		return err
 	}
@@ -172,12 +192,12 @@ func cmdVerify(args []string) error {
 	f := flag.NewFlagSet("verify", flag.ExitOnError)
 	keyPath := f.String("k", filepath.Join(keys.DefaultDir(), keys.KeyName), "private key file")
 	passFile := f.String("passphrase-file", "", "read the passphrase from FILE (- for stdin)")
-	f.Parse(args)
-	if f.NArg() == 0 {
+	paths := parseArgs(f, args)
+	if len(paths) == 0 {
 		return errors.New("no path given (usage: stego verify [-k KEY] [-passphrase-file FILE] PATH...)")
 	}
 	ui.Banner("verify")
-	files, err := vault.CollectAgeFiles(f.Args())
+	files, err := vault.CollectAgeFiles(paths)
 	if err != nil {
 		return err
 	}
@@ -213,12 +233,12 @@ func cmdLs(args []string) error {
 	f := flag.NewFlagSet("ls", flag.ExitOnError)
 	keyPath := f.String("k", filepath.Join(keys.DefaultDir(), keys.KeyName), "private key file")
 	passFile := f.String("passphrase-file", "", "read the passphrase from FILE (- for stdin)")
-	f.Parse(args)
-	if f.NArg() == 0 {
+	paths := parseArgs(f, args)
+	if len(paths) == 0 {
 		return errors.New("no path given (usage: stego ls [-k KEY] [-passphrase-file FILE] PATH...)")
 	}
 	ui.Banner("ls")
-	files, err := vault.CollectAgeFiles(f.Args())
+	files, err := vault.CollectAgeFiles(paths)
 	if err != nil {
 		return err
 	}

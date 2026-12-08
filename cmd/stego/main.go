@@ -67,7 +67,7 @@ func (r reported) Error() string { return fmt.Sprintf("%d file(s) failed", r.n) 
 func usage() {
 	fmt.Fprintf(os.Stderr, `%s %s - encrypt files in place with age
 
-Usage (flags go BEFORE the paths):
+Usage (flags before or after the paths; -- before a path that starts with -):
   stego keygen [-dir DIR] [-passphrase-file F]  create key pair
   stego lock   [-k PUB] [-keep] [-n] [-no-pad] [-expect FP] PATH...
                                                 encrypt files, delete originals

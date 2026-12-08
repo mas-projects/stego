@@ -50,7 +50,7 @@ stego unlock -rm ~/Segreti      # 5. decifra e cancella i .age
 stego unlock -o ~/Ripristino ~/Download/backup
 ```
 
-Le opzioni vanno **prima** dei percorsi. Opzioni utili:
+Le opzioni possono stare prima o dopo i percorsi (`stego lock ~/Segreti -n`). Un percorso che inizia con `-` va dopo `--`: `stego lock -- -strano`. Opzioni utili:
 
 - `lock -n`: prova a vuoto, mostra cosa verrebbe cifrato.
 - `lock -keep`: cifra senza cancellare gli originali.
