@@ -26,7 +26,7 @@ func TestFingerprint(t *testing.T) {
 	if fa == fingerprint(b.Recipient()) {
 		t.Error("two keys share a fingerprint")
 	}
-	if got := identityFingerprints([]age.Identity{a}); len(got) != 1 || got[0] != fa {
+	if got := identityFingerprints([]age.Identity{a}); len(got) != 1 || got[0].fp != fa || got[0].classic {
 		t.Errorf("identity fingerprint %v, want %s", got, fa)
 	}
 }
@@ -121,7 +121,7 @@ func TestKeygenAndUnlockShowFingerprint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := identityFingerprints(ids); len(got) != 1 || got[0] != fp {
+	if got := identityFingerprints(ids); len(got) != 1 || got[0].fp != fp || got[0].classic {
 		t.Errorf("private key fingerprint %v, want %s", got, fp)
 	}
 

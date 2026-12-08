@@ -18,9 +18,9 @@ import (
 
 // testKeys returns an in-memory key pair and the path of a stego.pub file
 // written outside the folders under test.
-func testKeys(t *testing.T) (*age.X25519Identity, string) {
+func testKeys(t *testing.T) (*age.HybridIdentity, string) {
 	t.Helper()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +522,7 @@ func TestUnlockCreatesOutputFolder(t *testing.T) {
 }
 
 // writeTestKey writes id as a passphrase-protected key file, as keygen does.
-func writeTestKey(t *testing.T, id *age.X25519Identity, pass string) string {
+func writeTestKey(t *testing.T, id fmt.Stringer, pass string) string {
 	t.Helper()
 	sr, err := age.NewScryptRecipient(pass)
 	if err != nil {

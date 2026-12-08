@@ -1,4 +1,5 @@
-// stego encrypts files in place with age (X25519 + ChaCha20-Poly1305),
+// stego encrypts files in place with age, using post-quantum hybrid keys
+// (ML-KEM-768 + X25519) and ChaCha20-Poly1305,
 // leaving only opaque .age files that can be moved anywhere (Drive, USB, ...).
 //
 // Each .age file is a standard age file containing a one-entry tar archive,
@@ -132,7 +133,7 @@ func cmdKeygen(args []string) error {
 		return err
 	}
 
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return err
 	}
@@ -456,9 +457,7 @@ func cmdUnlock(args []string) error {
 	if err != nil {
 		return err
 	}
-	for _, fp := range identityFingerprints(ids) {
-		keyLine(fp, "")
-	}
+	showIdentities(ids)
 
 	failed, done := 0, 0
 	for _, src := range files {
@@ -608,9 +607,7 @@ func cmdLs(args []string) error {
 	if err != nil {
 		return err
 	}
-	for _, fp := range identityFingerprints(ids) {
-		keyLine(fp, "")
-	}
+	showIdentities(ids)
 	type entry struct {
 		src string
 		hdr *tar.Header
@@ -807,7 +804,12 @@ func loadRecipient(path string) (age.Recipient, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		r, err := age.ParseX25519Recipient(line)
+		// Only post-quantum keys: files stored today must stay safe from a
+		// future quantum computer ("harvest now, decrypt later").
+		if _, err := age.ParseX25519Recipient(line); err == nil {
+			return nil, fmt.Errorf("%s: old X25519 key, not post-quantum: create new keys with stego keygen", path)
+		}
+		r, err := age.ParseHybridRecipient(line)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}

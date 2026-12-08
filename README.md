@@ -10,7 +10,8 @@ stego non inventa nulla: usa la libreria **age** di Filippo Valsorda (ex respons
 
 | Elemento | Scelta |
 |---|---|
-| Cifratura file | X25519 + ChaCha20-Poly1305, a blocchi da 64 KiB autenticati (costruzione STREAM) |
+| Chiavi | Ibride post-quantum ML-KEM-768 + X25519 (`age1pq1…`): i file restano al sicuro anche da un futuro computer quantistico |
+| Cifratura file | ChaCha20-Poly1305, a blocchi da 64 KiB autenticati (costruzione STREAM) |
 | Integrità | Ogni blocco è autenticato; manomissioni e troncamenti vengono rilevati |
 | Chiave privata | Protetta da passphrase con scrypt |
 | Nomi dei file | Cifrati: su disco solo nomi casuali da 128 bit (`k3jq….age`) |
@@ -111,7 +112,9 @@ Ogni `.age` è un file age standard che contiene un archivio tar con un solo fil
 age -d -i stego.key FILE.age | tar -x
 ```
 
-`age` è disponibile ovunque: `brew install age`, `winget install FiloSottile.age`, `apt install age`, `pkg install age` (Termux).
+`age` è disponibile ovunque: `brew install age`, `winget install FiloSottile.age`, `apt install age`, `pkg install age` (Termux). Serve **age 1.3.0 o successivo**, perché le versioni precedenti non conoscono le chiavi post-quantum: controlla con `age --version` (le distribuzioni Linux più vecchie possono avere una versione precedente).
+
+Le vecchie chiavi X25519 (stego 0.1.0) servono solo per leggere i file già cifrati: `unlock` e `ls` le accettano ancora, `lock` le rifiuta. Per cifrare crea chiavi nuove con `stego keygen`.
 
 ## Prima prova consigliata
 
