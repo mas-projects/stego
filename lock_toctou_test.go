@@ -11,7 +11,7 @@ import (
 // A path swapped for a symlink after collection is not followed.
 func TestLockFileRefusesSymlinkSwap(t *testing.T) {
 	_, pub := testKeys(t)
-	rcpt, err := loadRecipient(pub)
+	rcpt, err := LoadRecipient(pub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +23,7 @@ func TestLockFileRefusesSymlinkSwap(t *testing.T) {
 	link := filepath.Join(dir, "a.txt")
 	symlink(t, secret, link)
 
-	if _, err := lockFile(lockJob{src: link, dir: dir, rel: "a.txt"}, rcpt, lockOpts{}); err == nil {
+	if _, err := LockFile(Job{Src: link, Dir: dir, Rel: "a.txt"}, rcpt, LockOpts{}); err == nil {
 		t.Fatal("symlink followed")
 	}
 	if n := len(ageFiles(t, dir)); n != 0 {
@@ -40,7 +40,7 @@ func TestLockFileRefusesSymlinkSwap(t *testing.T) {
 // The path is swapped for a symlink between the Lstat check and Open.
 func TestLockFileRefusesSymlinkSwapBeforeOpen(t *testing.T) {
 	_, pub := testKeys(t)
-	rcpt, err := loadRecipient(pub)
+	rcpt, err := LoadRecipient(pub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestLockFileRefusesSymlinkSwapBeforeOpen(t *testing.T) {
 	}
 	defer func() { testHookBeforeOpen = func(string) {} }()
 
-	if _, err := lockFile(lockJob{src: p, dir: dir, rel: "a.txt"}, rcpt, lockOpts{}); err == nil {
+	if _, err := LockFile(Job{Src: p, Dir: dir, Rel: "a.txt"}, rcpt, LockOpts{}); err == nil {
 		t.Fatal("symlink swapped in before open was followed")
 	}
 	if n := len(ageFiles(t, dir)); n != 0 {
@@ -71,7 +71,7 @@ func TestLockFileRefusesSymlinkSwapBeforeOpen(t *testing.T) {
 
 func TestLockKeepsOriginalReplacedDuringEncryption(t *testing.T) {
 	_, pub := testKeys(t)
-	rcpt, err := loadRecipient(pub)
+	rcpt, err := LoadRecipient(pub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestLockKeepsOriginalReplacedDuringEncryption(t *testing.T) {
 			testHookBeforeRemove = func(path string) { swap(t, path) }
 			defer func() { testHookBeforeRemove = func(string) {} }()
 
-			_, err := lockFile(lockJob{src: p, dir: dir, rel: "a.txt"}, rcpt, lockOpts{})
+			_, err := LockFile(Job{Src: p, Dir: dir, Rel: "a.txt"}, rcpt, LockOpts{})
 			if err == nil || !strings.Contains(err.Error(), "NOT deleted") {
 				t.Fatalf("replaced path deleted: %v", err)
 			}

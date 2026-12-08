@@ -20,13 +20,13 @@ func TestRemoveTemps(t *testing.T) {
 		}
 		return p, func() { f.Close(); os.Remove(p) }
 	}
-	live, rmLive := mk(tmpPrefix + "live")
-	done, rmDone := mk(tmpPrefix + "done")
+	live, rmLive := mk(TmpPrefix + "live")
+	done, rmDone := mk(TmpPrefix + "done")
 	trackTemp(rmLive)
 	untrack := trackTemp(rmDone)
 	untrack() // e.g. already renamed: must not be touched
 
-	n := removeTemps()
+	n := RemoveTemps()
 	temps.Unlock() // removeTemps keeps the lock: the process exits right after
 	if n != 1 {
 		t.Errorf("removed %d, want 1", n)
@@ -45,10 +45,10 @@ func TestRemoveTemps(t *testing.T) {
 func TestTempTrackedOnlyWhileLive(t *testing.T) {
 	id, pub := testKeys(t)
 	src := lockOne(t, pub, []byte("ciao"))
-	if _, err := unlockFile(src, t.TempDir(), nil, false); err == nil {
+	if _, err := UnlockFile(src, t.TempDir(), nil, false); err == nil {
 		t.Fatal("unlock without identities succeeded")
 	}
-	if _, err := unlockFile(src, t.TempDir(), []age.Identity{id}, false); err != nil {
+	if _, err := UnlockFile(src, t.TempDir(), []age.Identity{id}, false); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(temps.rm); n != 0 {
@@ -59,7 +59,7 @@ func TestTempTrackedOnlyWhileLive(t *testing.T) {
 func TestLeftoverTempWarning(t *testing.T) {
 	id, pub := testKeys(t)
 	dir := t.TempDir()
-	left := filepath.Join(dir, tmpPrefix+"abc")
+	left := filepath.Join(dir, TmpPrefix+"abc")
 	writeFile(t, left, []byte("plaintext"), 0o600, time.Now())
 	writeFile(t, filepath.Join(dir, "a.txt"), []byte("ciao"), 0o600, time.Now())
 

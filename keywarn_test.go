@@ -19,7 +19,7 @@ func TestLoadIdentitiesWarnsOnSharedKey(t *testing.T) {
 	for mode, warn := range map[os.FileMode]bool{0o600: false, 0o400: false, 0o640: true, 0o644: true, 0o606: true} {
 		os.Chmod(key, mode)
 		out := captureOutput(t, func() {
-			if _, err := loadIdentities(key, pf); err != nil {
+			if _, err := LoadIdentities(key, pf); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -37,7 +37,7 @@ func TestWarnKeyNextToEncryptedFiles(t *testing.T) {
 	captureOutput(t, func() { cmdLock([]string{"-k", pub, dir}) })
 
 	elsewhere := writeTestKey(t, id, "test passphrase")
-	next := filepath.Join(dir, keyName)
+	next := filepath.Join(dir, KeyName)
 	writeFile(t, next, mustRead(t, elsewhere), 0o600, time.Now())
 
 	for _, key := range []string{elsewhere, next} {

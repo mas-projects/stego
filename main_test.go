@@ -25,7 +25,7 @@ func testKeys(t *testing.T) (*age.HybridIdentity, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub := filepath.Join(t.TempDir(), pubName)
+	pub := filepath.Join(t.TempDir(), PubName)
 	if err := os.WriteFile(pub, []byte(id.Recipient().String()+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func randomBytes(t *testing.T, n int) []byte {
 // ageFiles returns the .age files directly inside dir.
 func ageFiles(t *testing.T, dir string) []string {
 	t.Helper()
-	m, err := filepath.Glob(filepath.Join(dir, "*"+ext))
+	m, err := filepath.Glob(filepath.Join(dir, "*"+Ext))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func ageFiles(t *testing.T, dir string) []string {
 func assertNoTemp(t *testing.T, root string) {
 	t.Helper()
 	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && strings.HasPrefix(d.Name(), tmpPrefix) {
+		if err == nil && strings.HasPrefix(d.Name(), TmpPrefix) {
 			t.Errorf("temp file left behind: %s", p)
 		}
 		return nil
@@ -165,12 +165,12 @@ func TestRoundTrip(t *testing.T) {
 	}
 	assertNoTemp(t, dir)
 
-	files, err := collectAgeFiles([]string{dir})
+	files, err := CollectAgeFiles([]string{dir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, src := range files {
-		if _, err := unlockFile(src, dir, []age.Identity{id}, false); err != nil {
+		if _, err := UnlockFile(src, dir, []age.Identity{id}, false); err != nil {
 			t.Fatalf("unlock %s: %v", src, err)
 		}
 	}
@@ -232,22 +232,22 @@ func TestLockDryRun(t *testing.T) {
 func TestLockSkipsKeyFiles(t *testing.T) {
 	_, pub := testKeys(t)
 	dir := t.TempDir()
-	for _, name := range []string{keyName, pubName} {
+	for _, name := range []string{KeyName, PubName} {
 		writeFile(t, filepath.Join(dir, name), []byte("key"), 0o600, time.Now())
 	}
 	// Key folder inside the target: the files next to -k are protected too.
 	keyDir := filepath.Join(dir, "keys")
 	writeFile(t, filepath.Join(keyDir, "my.pub"), mustRead(t, pub), 0o644, time.Now())
-	writeFile(t, filepath.Join(keyDir, keyName), []byte("key"), 0o600, time.Now())
+	writeFile(t, filepath.Join(keyDir, KeyName), []byte("key"), 0o600, time.Now())
 
 	if err := cmdLock([]string{"-k", filepath.Join(keyDir, "my.pub"), dir}); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []string{
-		filepath.Join(dir, keyName),
-		filepath.Join(dir, pubName),
+		filepath.Join(dir, KeyName),
+		filepath.Join(dir, PubName),
 		filepath.Join(keyDir, "my.pub"),
-		filepath.Join(keyDir, keyName),
+		filepath.Join(keyDir, KeyName),
 	} {
 		if _, err := os.Stat(p); err != nil {
 			t.Errorf("key file encrypted or removed: %s", p)
@@ -305,12 +305,12 @@ func TestUnlockRejectsDamagedFiles(t *testing.T) {
 	}
 	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
-			in := filepath.Join(t.TempDir(), "x"+ext)
+			in := filepath.Join(t.TempDir(), "x"+Ext)
 			if err := os.WriteFile(in, data, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			out := t.TempDir()
-			if _, err := unlockFile(in, out, []age.Identity{id}, false); err == nil {
+			if _, err := UnlockFile(in, out, []age.Identity{id}, false); err == nil {
 				t.Fatal("damaged file decrypted without error")
 			}
 			assertEmpty(t, out)
@@ -323,7 +323,7 @@ func TestUnlockWrongKey(t *testing.T) {
 	other, _ := testKeys(t)
 	src := lockOne(t, pub, []byte("ciao"))
 	out := t.TempDir()
-	if _, err := unlockFile(src, out, []age.Identity{other}, false); err == nil {
+	if _, err := UnlockFile(src, out, []age.Identity{other}, false); err == nil {
 		t.Fatal("decrypted with the wrong key")
 	}
 	assertEmpty(t, out)
@@ -346,8 +346,8 @@ func TestUnlockRejectsMaliciousContent(t *testing.T) {
 		"invalid UTF-8":      {reg("bad\xffname")},
 		".age name":          {reg("k43chqa7fsyp3oitp5wm5y2uku.age")},
 		".AGE in sub-folder": {reg("sub/X.AGE")},
-		"temp file name":     {reg(tmpPrefix + "abc")},
-		"temp in sub-folder": {reg("sub/" + tmpPrefix + "abc")},
+		"temp file name":     {reg(TmpPrefix + "abc")},
+		"temp in sub-folder": {reg("sub/" + TmpPrefix + "abc")},
 		"symlink entry":      {{tar.Header{Typeflag: tar.TypeSymlink, Name: "x", Linkname: "/etc/passwd"}, nil}},
 		"dir entry":          {{tar.Header{Typeflag: tar.TypeDir, Name: "x/"}, nil}},
 		"hard link entry":    {{tar.Header{Typeflag: tar.TypeLink, Name: "x", Linkname: "y"}, nil}},
@@ -363,7 +363,7 @@ func TestUnlockRejectsMaliciousContent(t *testing.T) {
 				t.Fatal(err)
 			}
 			src := craftAge(t, t.TempDir(), rcpt, entries...)
-			if _, err := unlockFile(src, out, []age.Identity{id}, false); err == nil {
+			if _, err := UnlockFile(src, out, []age.Identity{id}, false); err == nil {
 				t.Fatal("malicious content accepted")
 			}
 			assertEmpty(t, out)
@@ -384,13 +384,13 @@ func TestUnlockRefusesOverwrite(t *testing.T) {
 	dest := filepath.Join(out, "a.bin")
 	writeFile(t, dest, []byte("old"), 0o600, time.Now())
 
-	if _, err := unlockFile(src, out, []age.Identity{id}, false); err == nil {
+	if _, err := UnlockFile(src, out, []age.Identity{id}, false); err == nil {
 		t.Fatal("existing file overwritten without -force")
 	}
 	if got := string(mustRead(t, dest)); got != "old" {
 		t.Errorf("existing file changed: %q", got)
 	}
-	if _, err := unlockFile(src, out, []age.Identity{id}, true); err != nil {
+	if _, err := UnlockFile(src, out, []age.Identity{id}, true); err != nil {
 		t.Fatalf("-force: %v", err)
 	}
 	if got := string(mustRead(t, dest)); got != "new" {
@@ -402,7 +402,7 @@ func TestUnlockRefusesOverwrite(t *testing.T) {
 func TestReadHeader(t *testing.T) {
 	id, pub := testKeys(t)
 	src := lockOne(t, pub, []byte("ciao"))
-	hdr, err := readHeader(src, []age.Identity{id})
+	hdr, err := ReadHeader(src, []age.Identity{id})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +456,7 @@ func TestUnlockRefusesSymlinkEscape(t *testing.T) {
 					srcDir = out
 				}
 				src := craftAge(t, srcDir, rcpt, reg(names[name]))
-				if _, err := unlockFile(src, out, []age.Identity{id}, true); err == nil {
+				if _, err := UnlockFile(src, out, []age.Identity{id}, true); err == nil {
 					t.Fatal("write through an escaping symlink accepted")
 				}
 				assertEmpty(t, outside)
@@ -480,10 +480,10 @@ func TestUnlockForceReplacesSymlinkNotTarget(t *testing.T) {
 	src := craftAge(t, t.TempDir(), id.Recipient(),
 		tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: "x"}, []byte("new")})
 
-	if _, err := unlockFile(src, out, []age.Identity{id}, false); err == nil {
+	if _, err := UnlockFile(src, out, []age.Identity{id}, false); err == nil {
 		t.Fatal("existing symlink overwritten without -force")
 	}
-	if _, err := unlockFile(src, out, []age.Identity{id}, true); err != nil {
+	if _, err := UnlockFile(src, out, []age.Identity{id}, true); err != nil {
 		t.Fatalf("-force: %v", err)
 	}
 	if got := string(mustRead(t, target)); got != "orig" {
@@ -506,7 +506,7 @@ func TestUnlockAllowsSymlinkInsideOutput(t *testing.T) {
 	src := craftAge(t, t.TempDir(), id.Recipient(),
 		tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: "alias/x"}, []byte("ok")})
 
-	if _, err := unlockFile(src, out, []age.Identity{id}, false); err != nil {
+	if _, err := UnlockFile(src, out, []age.Identity{id}, false); err != nil {
 		t.Fatalf("symlink inside the output folder refused: %v", err)
 	}
 	if got := string(mustRead(t, filepath.Join(out, "real", "x"))); got != "ok" {
@@ -518,7 +518,7 @@ func TestUnlockCreatesOutputFolder(t *testing.T) {
 	id, pub := testKeys(t)
 	src := lockOne(t, pub, []byte("ciao"))
 	out := filepath.Join(t.TempDir(), "new", "out")
-	if _, err := unlockFile(src, out, []age.Identity{id}, false); err != nil {
+	if _, err := UnlockFile(src, out, []age.Identity{id}, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := string(mustRead(t, filepath.Join(out, "a.bin"))); got != "ciao" {
@@ -547,7 +547,7 @@ func writeTestKey(t *testing.T, id fmt.Stringer, pass string) string {
 	if err := aw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	p := filepath.Join(t.TempDir(), keyName)
+	p := filepath.Join(t.TempDir(), KeyName)
 	if err := os.WriteFile(p, buf.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -577,11 +577,11 @@ func TestUnlockFailureSanitised(t *testing.T) {
 	id, _ := testKeys(t)
 	src := craftAge(t, t.TempDir(), id.Recipient(),
 		tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: evilName}, []byte("x")})
-	_, err := unlockFile(src, t.TempDir(), []age.Identity{id}, false)
+	_, err := UnlockFile(src, t.TempDir(), []age.Identity{id}, false)
 	if err == nil {
 		t.Fatal("name with control characters accepted")
 	}
-	assertNoEscapes(t, captureOutput(t, func() { failLine("x", err) }))
+	assertNoEscapes(t, captureOutput(t, func() { FailLine("x", err) }))
 }
 
 // A crafted name equal to another .age file must not replace it (with
@@ -595,7 +595,7 @@ func TestUnlockForceKeepsOtherAgeFiles(t *testing.T) {
 	junk := craftAge(t, dir, id.Recipient(),
 		tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: filepath.Base(victim)}, []byte("junk")})
 
-	if _, err := unlockFile(junk, dir, []age.Identity{id}, true); err == nil {
+	if _, err := UnlockFile(junk, dir, []age.Identity{id}, true); err == nil {
 		t.Error("name of another .age file accepted")
 	}
 	if !bytes.Equal(mustRead(t, victim), before) {
@@ -632,7 +632,7 @@ func TestUnlockMasksCraftedMode(t *testing.T) {
 	out := t.TempDir()
 	src := craftAge(t, t.TempDir(), id.Recipient(),
 		tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: "x", Mode: 0o6777}, []byte("x")})
-	if _, err := unlockFile(src, out, []age.Identity{id}, false); err != nil {
+	if _, err := UnlockFile(src, out, []age.Identity{id}, false); err != nil {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(filepath.Join(out, "x"))

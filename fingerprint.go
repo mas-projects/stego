@@ -23,7 +23,7 @@ const (
 	envExpect = "STEGO_EXPECT"
 )
 
-func fingerprint(r age.Recipient) string {
+func Fingerprint(r age.Recipient) string {
 	s, ok := r.(fmt.Stringer)
 	if !ok {
 		return "unknown"
@@ -37,21 +37,21 @@ func fingerprint(r age.Recipient) string {
 	return strings.Join(groups, "-")
 }
 
-type idInfo struct {
-	fp      string
-	classic bool // X25519 only: not post-quantum
+type IDInfo struct {
+	FP      string
+	Classic bool // X25519 only: not post-quantum
 }
 
-// identityFingerprints describes the key pairs in ids. Old X25519 keys are
+// Describe describes the key pairs in ids. Old X25519 keys are
 // still accepted for decryption, so files locked before 0.2.0 can be read.
-func identityFingerprints(ids []age.Identity) []idInfo {
-	var out []idInfo
+func Describe(ids []age.Identity) []IDInfo {
+	var out []IDInfo
 	for _, id := range ids {
 		switch k := id.(type) {
 		case *age.HybridIdentity:
-			out = append(out, idInfo{fingerprint(k.Recipient()), false})
+			out = append(out, IDInfo{Fingerprint(k.Recipient()), false})
 		case *age.X25519Identity:
-			out = append(out, idInfo{fingerprint(k.Recipient()), true})
+			out = append(out, IDInfo{Fingerprint(k.Recipient()), true})
 		}
 	}
 	return out
@@ -59,12 +59,12 @@ func identityFingerprints(ids []age.Identity) []idInfo {
 
 // showIdentities prints the fingerprint of each private key in use.
 func showIdentities(ids []age.Identity) {
-	for _, k := range identityFingerprints(ids) {
+	for _, k := range Describe(ids) {
 		note := ""
-		if k.classic {
+		if k.Classic {
 			note = "old X25519 key, not post-quantum: use it only to read old files"
 		}
-		keyLine(k.fp, note)
+		keyLine(k.FP, note)
 	}
 }
 
@@ -77,9 +77,9 @@ func normalizeFingerprint(s string) (string, error) {
 	return s, nil
 }
 
-// checkExpected compares the public key with the expected fingerprint, if
+// CheckExpected compares the public key with the expected fingerprint, if
 // any. An empty expect means no pin.
-func checkExpected(r age.Recipient, expect string) error {
+func CheckExpected(r age.Recipient, expect string) error {
 	if expect == "" {
 		return nil
 	}
@@ -87,9 +87,9 @@ func checkExpected(r age.Recipient, expect string) error {
 	if err != nil {
 		return err
 	}
-	got, _ := normalizeFingerprint(fingerprint(r))
+	got, _ := normalizeFingerprint(Fingerprint(r))
 	if got != want {
-		return errors.New("public key fingerprint " + fingerprint(r) +
+		return errors.New("public key fingerprint " + Fingerprint(r) +
 			" does not match the expected one: stego.pub may have been replaced, nothing encrypted")
 	}
 	return nil
@@ -104,7 +104,7 @@ func expectedFingerprint(flagValue string) string {
 
 func keyLine(fp, note string) {
 	if note != "" {
-		note = " " + dim("("+note+")")
+		note = " " + Dim("("+note+")")
 	}
-	fmt.Printf("%s key %s%s\n", g.key, cyan(fp), note)
+	fmt.Printf("%s key %s%s\n", G.Key, Cyan(fp), note)
 }

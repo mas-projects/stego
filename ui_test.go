@@ -24,10 +24,10 @@ func TestSafe(t *testing.T) {
 		"real � replacement ok":   "real � replacement ok",
 	}
 	for in, want := range cases {
-		if got := safe(in); got != want {
+		if got := Safe(in); got != want {
 			t.Errorf("safe(%q) = %q, want %q", in, got, want)
 		}
-		if got := hasUnsafeChars(in); got != (in != want) {
+		if got := HasUnsafeChars(in); got != (in != want) {
 			t.Errorf("hasUnsafeChars(%q) = %v", in, got)
 		}
 	}
@@ -66,10 +66,10 @@ func assertNoEscapes(t *testing.T, out string) {
 
 func TestOutputHelpersSanitise(t *testing.T) {
 	out := captureOutput(t, func() {
-		okLine(g.lock, evilName, evilName)
-		failLine(evilName, errors.New(evilName))
-		skipLine(evilName, evilName)
-		warnLine("%s: %v", evilName, errors.New(evilName))
+		OKLine(G.Lock, evilName, evilName)
+		FailLine(evilName, errors.New(evilName))
+		SkipLine(evilName, evilName)
+		WarnLine("%s: %v", evilName, errors.New(evilName))
 	})
 	assertNoEscapes(t, out)
 	if !strings.Contains(out, `\x1b]52`) {
@@ -78,11 +78,11 @@ func TestOutputHelpersSanitise(t *testing.T) {
 }
 
 func TestSummaryLine(t *testing.T) {
-	for _, glyphs := range []glyphSet{fancyGlyphs, plainGlyphs} {
-		g = glyphs
+	for _, glyphs := range []GlyphSet{FancyGlyphs, PlainGlyphs} {
+		G = glyphs
 		cases := map[string]func(){
-			"\n2 file(s) encrypted\n":                        func() { summary("encrypted", 2, 0) },
-			"\n1 file(s) decrypted " + g.dot + " 3 failed\n": func() { summary("decrypted", 1, 3) },
+			"\n2 file(s) encrypted\n":                        func() { Summary("encrypted", 2, 0) },
+			"\n1 file(s) decrypted " + G.Dot + " 3 failed\n": func() { Summary("decrypted", 1, 3) },
 		}
 		for want, f := range cases {
 			if got := captureOutput(t, f); got != want {
@@ -90,5 +90,5 @@ func TestSummaryLine(t *testing.T) {
 			}
 		}
 	}
-	g = plainGlyphs
+	G = PlainGlyphs
 }

@@ -51,7 +51,7 @@ func TestKeygenRefusesShortPassphrase(t *testing.T) {
 		},
 		// The removed env variable must not be a way around the check.
 		"legacy env": func(dir string) error {
-			t.Setenv(legacyEnvPass, short)
+			t.Setenv(LegacyEnvPass, short)
 			return cmdKeygen([]string{"-dir", dir})
 		},
 	}
@@ -69,14 +69,14 @@ func TestKeygenRefusesShortPassphrase(t *testing.T) {
 }
 
 func TestLegacyEnvIgnored(t *testing.T) {
-	t.Setenv(legacyEnvPass, "a long enough passphrase")
+	t.Setenv(LegacyEnvPass, "a long enough passphrase")
 	var err error
-	out := captureOutput(t, func() { _, err = readPassphrase("x", "", false) })
+	out := captureOutput(t, func() { _, err = ReadPassphrase("x", "", false) })
 	if err == nil {
 		t.Fatal("passphrase taken from the removed env variable")
 	}
 	if !strings.Contains(out, "no longer supported") {
-		t.Errorf("no warning about %s: %q", legacyEnvPass, out)
+		t.Errorf("no warning about %s: %q", LegacyEnvPass, out)
 	}
 }
 
@@ -91,11 +91,11 @@ func TestPassphraseFileRoundTrip(t *testing.T) {
 				t.Fatalf("keygen: %v", err)
 			}
 		})
-		ids, err := loadIdentities(filepath.Join(dir, keyName), pf)
+		ids, err := LoadIdentities(filepath.Join(dir, KeyName), pf)
 		if err != nil {
 			t.Fatalf("%q: %v", content, err)
 		}
-		rcpt, err := loadRecipient(filepath.Join(dir, pubName))
+		rcpt, err := LoadRecipient(filepath.Join(dir, PubName))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,11 +106,11 @@ func TestPassphraseFileRoundTrip(t *testing.T) {
 
 	// Stdin, and a wrong passphrase.
 	withStdin(t, pass+"\n", func() {
-		if _, err := loadIdentities(filepath.Join(dir, keyName), "-"); err != nil {
+		if _, err := LoadIdentities(filepath.Join(dir, KeyName), "-"); err != nil {
 			t.Errorf("stdin: %v", err)
 		}
 	})
-	if _, err := loadIdentities(filepath.Join(dir, keyName), writePassFile(t, pass+" ")); err == nil {
+	if _, err := LoadIdentities(filepath.Join(dir, KeyName), writePassFile(t, pass+" ")); err == nil {
 		t.Error("wrong passphrase accepted")
 	}
 }
@@ -119,14 +119,14 @@ func TestPassphraseFileLimits(t *testing.T) {
 	cases := map[string]string{
 		"empty":   "",
 		"newline": "\n",
-		"too big": strings.Repeat("x", maxPassFile+1),
+		"too big": strings.Repeat("x", MaxPassFile+1),
 	}
 	for name, content := range cases {
-		if _, err := readPassphrase("x", writePassFile(t, content), false); err == nil {
+		if _, err := ReadPassphrase("x", writePassFile(t, content), false); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := readPassphrase("x", filepath.Join(t.TempDir(), "missing"), false); err == nil {
+	if _, err := ReadPassphrase("x", filepath.Join(t.TempDir(), "missing"), false); err == nil {
 		t.Error("missing file accepted")
 	}
 }
@@ -137,24 +137,24 @@ func TestPassphraseFilePermissionWarning(t *testing.T) {
 	}
 	pf := writePassFile(t, "a long enough passphrase")
 	os.Chmod(pf, 0o644)
-	out := captureOutput(t, func() { readPassphrase("x", pf, false) })
+	out := captureOutput(t, func() { ReadPassphrase("x", pf, false) })
 	if !strings.Contains(out, "accessible by other users") {
 		t.Errorf("no permission warning: %q", out)
 	}
 	os.Chmod(pf, 0o600)
-	if out := captureOutput(t, func() { readPassphrase("x", pf, false) }); out != "" {
+	if out := captureOutput(t, func() { ReadPassphrase("x", pf, false) }); out != "" {
 		t.Errorf("unexpected warning: %q", out)
 	}
 }
 
 func TestMain(m *testing.M) {
-	scryptWorkFactor = 10 // keygen in tests: milliseconds instead of seconds
+	ScryptWorkFactor = 10 // keygen in tests: milliseconds instead of seconds
 	os.Exit(m.Run())
 }
 
 func TestScryptWorkFactor(t *testing.T) {
-	if defaultScryptWorkFactor != 20 {
-		t.Errorf("default work factor %d, want 20 (decided in #8)", defaultScryptWorkFactor)
+	if DefaultScryptWorkFactor != 20 {
+		t.Errorf("default work factor %d, want 20 (decided in #8)", DefaultScryptWorkFactor)
 	}
 	// keygen writes the configured factor in the key file header.
 	dir := t.TempDir()
@@ -164,7 +164,7 @@ func TestScryptWorkFactor(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	f, err := os.Open(filepath.Join(dir, keyName))
+	f, err := os.Open(filepath.Join(dir, KeyName))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestScryptWorkFactor(t *testing.T) {
 	head := make([]byte, 80)
 	n, _ := io.ReadFull(armor.NewReader(f), head)
 	fields := strings.Fields(strings.Split(string(head[:n]), "\n")[1])
-	if len(fields) != 4 || fields[1] != "scrypt" || fields[3] != strconv.Itoa(scryptWorkFactor) {
-		t.Errorf("key file stanza %q, want scrypt with work factor %d", fields, scryptWorkFactor)
+	if len(fields) != 4 || fields[1] != "scrypt" || fields[3] != strconv.Itoa(ScryptWorkFactor) {
+		t.Errorf("key file stanza %q, want scrypt with work factor %d", fields, ScryptWorkFactor)
 	}
 }

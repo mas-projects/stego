@@ -85,13 +85,13 @@ func TestLockPadsBySize(t *testing.T) {
 		t.Errorf("payload %d is not a padded size", n)
 	}
 	out := t.TempDir()
-	if _, err := unlockFile(a, out, []age.Identity{id}, false); err != nil {
+	if _, err := UnlockFile(a, out, []age.Identity{id}, false); err != nil {
 		t.Fatal(err)
 	}
 	if fi, _ := os.Stat(filepath.Join(out, "a.bin")); fi.Size() != 100_000 {
 		t.Errorf("decrypted size %d, want 100000", fi.Size())
 	}
-	if _, err := verifyFile(a, []age.Identity{id}); err != nil {
+	if _, err := VerifyFile(a, []age.Identity{id}); err != nil {
 		t.Errorf("verify of a padded file: %v", err)
 	}
 }

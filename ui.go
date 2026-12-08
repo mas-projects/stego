@@ -18,28 +18,28 @@ import (
 //	STEGO_FANCY=1  force emoji + colours
 //	NO_COLOR=1     disable colours (https://no-color.org)
 
-type glyphSet struct {
-	dino, lock, unlock, fail, skip, warn, key, dry, file, ok, pass, arrow, back, dot string
+type GlyphSet struct {
+	Dino, Lock, Unlock, Fail, Skip, Warn, Key, Dry, File, OK, Pass, Arrow, Back, Dot string
 }
 
-var fancyGlyphs = glyphSet{
-	dino: "🦕", lock: "🔒", unlock: "🔓", fail: "❌", skip: "⏩", warn: "🚧",
-	key: "🔑", dry: "👀", file: "📄", ok: "✅", pass: "🔐",
-	arrow: "→", back: "←", dot: "·",
+var FancyGlyphs = GlyphSet{
+	Dino: "🦕", Lock: "🔒", Unlock: "🔓", Fail: "❌", Skip: "⏩", Warn: "🚧",
+	Key: "🔑", Dry: "👀", File: "📄", OK: "✅", Pass: "🔐",
+	Arrow: "→", Back: "←", Dot: "·",
 }
 
-var plainGlyphs = glyphSet{
-	dino: "==", lock: "[lock]", unlock: "[open]", fail: "[FAIL]", skip: "[skip]", warn: "[warn]",
-	key: "[key]", dry: "[dry]", file: "[file]", ok: "[ok]", pass: "[pass]",
-	arrow: "->", back: "<-", dot: "-",
+var PlainGlyphs = GlyphSet{
+	Dino: "==", Lock: "[lock]", Unlock: "[open]", Fail: "[FAIL]", Skip: "[skip]", Warn: "[warn]",
+	Key: "[key]", Dry: "[dry]", File: "[file]", OK: "[ok]", Pass: "[pass]",
+	Arrow: "->", Back: "<-", Dot: "-",
 }
 
 var (
-	g        = plainGlyphs
+	G        = PlainGlyphs
 	useColor = false
 )
 
-func initUI() {
+func Init() {
 	tty := term.IsTerminal(int(os.Stdout.Fd()))
 	vt := enableVT()
 	fancy := tty && emojiCapable()
@@ -51,7 +51,7 @@ func initUI() {
 		fancy, tty, vt = true, true, true
 	}
 	if fancy {
-		g = fancyGlyphs
+		G = FancyGlyphs
 	}
 	useColor = tty && vt && os.Getenv("NO_COLOR") == "" && os.Getenv("STEGO_PLAIN") == ""
 }
@@ -76,15 +76,15 @@ func paint(code, s string) string {
 	return "\x1b[" + code + "m" + s + "\x1b[0m"
 }
 
-func green(s string) string  { return paint("32", s) }
-func red(s string) string    { return paint("31", s) }
-func yellow(s string) string { return paint("33", s) }
-func cyan(s string) string   { return paint("36", s) }
-func dim(s string) string    { return paint("2", s) }
-func bold(s string) string   { return paint("1", s) }
+func Green(s string) string  { return paint("32", s) }
+func Red(s string) string    { return paint("31", s) }
+func Yellow(s string) string { return paint("33", s) }
+func Cyan(s string) string   { return paint("36", s) }
+func Dim(s string) string    { return paint("2", s) }
+func Bold(s string) string   { return paint("1", s) }
 
-func banner(cmd string) {
-	fmt.Printf("%s %s %s %s\n", g.dino, bold("stego "+version), dim(g.dot), cyan(cmd))
+func Banner(cmd string) {
+	fmt.Printf("%s %s %s %s\n", G.Dino, Bold("stego "+version), Dim(G.Dot), Cyan(cmd))
 }
 
 // unsafeRune reports runes that can drive or mislead a terminal:
@@ -103,19 +103,19 @@ func unsafeRune(r rune) bool {
 	return false
 }
 
-// hasUnsafeChars reports invalid UTF-8 or any unsafeRune.
-func hasUnsafeChars(s string) bool {
+// HasUnsafeChars reports invalid UTF-8 or any unsafeRune.
+func HasUnsafeChars(s string) bool {
 	if !utf8.ValidString(s) {
 		return true
 	}
 	return strings.IndexFunc(s, unsafeRune) >= 0
 }
 
-// safe makes untrusted text (file names, errors that embed them) printable:
+// Safe makes untrusted text (file names, errors that embed them) printable:
 // unsafe runes and invalid UTF-8 bytes become visible escapes like \x1b or
 // \u202e. Everything else, emoji and accents included, is kept.
-func safe(s string) string {
-	if !hasUnsafeChars(s) {
+func Safe(s string) string {
+	if !HasUnsafeChars(s) {
 		return s
 	}
 	var b strings.Builder
@@ -139,32 +139,32 @@ func safe(s string) string {
 // The line helpers below sanitise every argument: callers pass names and
 // errors as they are.
 
-func okLine(icon, left, right string) {
-	fmt.Printf("%s %s  %s %s\n", icon, safe(left), dim(g.arrow), dim(safe(right)))
+func OKLine(icon, left, right string) {
+	fmt.Printf("%s %s  %s %s\n", icon, Safe(left), Dim(G.Arrow), Dim(Safe(right)))
 }
 
-func failLine(name string, err error) {
-	fmt.Fprintf(os.Stderr, "%s %s: %s\n", g.fail, safe(name), red(safe(err.Error())))
+func FailLine(name string, err error) {
+	fmt.Fprintf(os.Stderr, "%s %s: %s\n", G.Fail, Safe(name), Red(Safe(err.Error())))
 }
 
-func skipLine(name, why string) {
-	fmt.Fprintf(os.Stderr, "%s %s %s\n", g.skip, safe(name), dim("("+safe(why)+")"))
+func SkipLine(name, why string) {
+	fmt.Fprintf(os.Stderr, "%s %s %s\n", G.Skip, Safe(name), Dim("("+Safe(why)+")"))
 }
 
-func warnLine(format string, a ...any) {
-	fmt.Fprintf(os.Stderr, "%s %s\n", g.warn, yellow(safe(fmt.Sprintf(format, a...))))
+func WarnLine(format string, a ...any) {
+	fmt.Fprintf(os.Stderr, "%s %s\n", G.Warn, Yellow(Safe(fmt.Sprintf(format, a...))))
 }
 
-func summary(verb string, done, failed int) {
+func Summary(verb string, done, failed int) {
 	if failed == 0 {
-		fmt.Printf("\n%s\n", green(fmt.Sprintf("%d file(s) %s", done, verb)))
+		fmt.Printf("\n%s\n", Green(fmt.Sprintf("%d file(s) %s", done, verb)))
 		return
 	}
-	fmt.Printf("\n%s %s %s\n", fmt.Sprintf("%d file(s) %s", done, verb), dim(g.dot),
-		red(fmt.Sprintf("%d failed", failed)))
+	fmt.Printf("\n%s %s %s\n", fmt.Sprintf("%d file(s) %s", done, verb), Dim(G.Dot),
+		Red(fmt.Sprintf("%d failed", failed)))
 }
 
-func humanSize(n int64) string {
+func HumanSize(n int64) string {
 	const unit = 1024
 	if n < unit {
 		return fmt.Sprintf("%d B", n)

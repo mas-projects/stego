@@ -48,7 +48,7 @@ func TestLockSkipsHardLinkedFiles(t *testing.T) {
 // A hard link created while encrypting stops the deletion.
 func TestLockKeepsOriginalLinkedDuringEncryption(t *testing.T) {
 	_, pub := testKeys(t)
-	rcpt, err := loadRecipient(pub)
+	rcpt, err := LoadRecipient(pub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestLockKeepsOriginalLinkedDuringEncryption(t *testing.T) {
 	testHookBeforeRemove = func(path string) { hardlink(t, path, filepath.Join(t.TempDir(), "late-link")) }
 	defer func() { testHookBeforeRemove = func(string) {} }()
 
-	_, err = lockFile(lockJob{src: p, dir: dir, rel: "a.txt"}, rcpt, lockOpts{})
+	_, err = LockFile(Job{Src: p, Dir: dir, Rel: "a.txt"}, rcpt, LockOpts{})
 	if err == nil || !strings.Contains(err.Error(), "NOT deleted") {
 		t.Fatalf("original deleted: %v", err)
 	}

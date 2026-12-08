@@ -16,17 +16,17 @@ var fpFormat = regexp.MustCompile(`^[0-9a-f]{4}(-[0-9a-f]{4}){4}$`)
 func TestFingerprint(t *testing.T) {
 	a, _ := testKeys(t)
 	b, _ := testKeys(t)
-	fa := fingerprint(a.Recipient())
+	fa := Fingerprint(a.Recipient())
 	if !fpFormat.MatchString(fa) {
 		t.Errorf("bad format %q", fa)
 	}
-	if fa != fingerprint(a.Recipient()) {
+	if fa != Fingerprint(a.Recipient()) {
 		t.Error("not deterministic")
 	}
-	if fa == fingerprint(b.Recipient()) {
+	if fa == Fingerprint(b.Recipient()) {
 		t.Error("two keys share a fingerprint")
 	}
-	if got := identityFingerprints([]age.Identity{a}); len(got) != 1 || got[0].fp != fa || got[0].classic {
+	if got := Describe([]age.Identity{a}); len(got) != 1 || got[0].FP != fa || got[0].Classic {
 		t.Errorf("identity fingerprint %v, want %s", got, fa)
 	}
 }
@@ -34,16 +34,16 @@ func TestFingerprint(t *testing.T) {
 func TestCheckExpected(t *testing.T) {
 	id, _ := testKeys(t)
 	r := id.Recipient()
-	fp := fingerprint(r)
+	fp := Fingerprint(r)
 	for _, ok := range []string{"", fp, strings.ToUpper(fp), strings.ReplaceAll(fp, "-", ""),
 		strings.ReplaceAll(fp, "-", " "), strings.ReplaceAll(fp, "-", ":")} {
-		if err := checkExpected(r, ok); err != nil {
+		if err := CheckExpected(r, ok); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}
 	}
 	other, _ := testKeys(t)
-	for _, bad := range []string{fingerprint(other.Recipient()), fp[:len(fp)-1], fp + "0", "zzzz", "age1xyz"} {
-		if err := checkExpected(r, bad); err == nil {
+	for _, bad := range []string{Fingerprint(other.Recipient()), fp[:len(fp)-1], fp + "0", "zzzz", "age1xyz"} {
+		if err := CheckExpected(r, bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
 	}
@@ -52,7 +52,7 @@ func TestCheckExpected(t *testing.T) {
 func TestLockRefusesReplacedKey(t *testing.T) {
 	mine, _ := testKeys(t)
 	_, attackerPub := testKeys(t)
-	expect := fingerprint(mine.Recipient())
+	expect := Fingerprint(mine.Recipient())
 
 	for name, args := range map[string][]string{
 		"flag": {"-expect", expect},
@@ -84,7 +84,7 @@ func TestLockRefusesReplacedKey(t *testing.T) {
 
 func TestLockShowsFingerprint(t *testing.T) {
 	id, pub := testKeys(t)
-	fp := fingerprint(id.Recipient())
+	fp := Fingerprint(id.Recipient())
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "a.txt"), []byte("ciao"), 0o600, time.Now())
 	out := captureOutput(t, func() {
@@ -109,28 +109,28 @@ func TestKeygenAndUnlockShowFingerprint(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	rcpt, err := loadRecipient(filepath.Join(dir, pubName))
+	rcpt, err := LoadRecipient(filepath.Join(dir, PubName))
 	if err != nil {
 		t.Fatal(err)
 	}
-	fp := fingerprint(rcpt)
+	fp := Fingerprint(rcpt)
 	if !strings.Contains(out, fp) {
 		t.Errorf("keygen did not print the fingerprint:\n%s", out)
 	}
-	ids, err := loadIdentities(filepath.Join(dir, keyName), pf)
+	ids, err := LoadIdentities(filepath.Join(dir, KeyName), pf)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := identityFingerprints(ids); len(got) != 1 || got[0].fp != fp || got[0].classic {
+	if got := Describe(ids); len(got) != 1 || got[0].FP != fp || got[0].Classic {
 		t.Errorf("private key fingerprint %v, want %s", got, fp)
 	}
 
 	data := filepath.Join(t.TempDir(), "data")
 	writeFile(t, filepath.Join(data, "a.txt"), []byte("ciao"), 0o600, time.Now())
-	captureOutput(t, func() { cmdLock([]string{"-k", filepath.Join(dir, pubName), data}) })
+	captureOutput(t, func() { cmdLock([]string{"-k", filepath.Join(dir, PubName), data}) })
 	for _, cmd := range []func([]string) error{cmdLs, cmdUnlock} {
 		out := captureOutput(t, func() {
-			if err := cmd([]string{"-k", filepath.Join(dir, keyName), "-passphrase-file", pf, data}); err != nil {
+			if err := cmd([]string{"-k", filepath.Join(dir, KeyName), "-passphrase-file", pf, data}); err != nil {
 				t.Error(err)
 			}
 		})

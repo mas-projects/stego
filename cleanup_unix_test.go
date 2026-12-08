@@ -66,7 +66,7 @@ func TestInterruptRemovesPlaintextTemp(t *testing.T) {
 
 func waitForTemp(dir string, timeout time.Duration) bool {
 	for end := time.Now().Add(timeout); time.Now().Before(end); time.Sleep(time.Millisecond) {
-		if m, _ := filepath.Glob(filepath.Join(dir, tmpPrefix+"*")); len(m) > 0 {
+		if m, _ := filepath.Glob(filepath.Join(dir, TmpPrefix+"*")); len(m) > 0 {
 			return true
 		}
 	}

@@ -19,11 +19,11 @@ func TestKeygenCreatesPostQuantumKeys(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	pub := strings.TrimSpace(string(mustRead(t, filepath.Join(dir, pubName))))
+	pub := strings.TrimSpace(string(mustRead(t, filepath.Join(dir, PubName))))
 	if !strings.HasPrefix(pub, "age1pq1") {
 		t.Errorf("public key is not post-quantum: %.20s…", pub)
 	}
-	ids, err := loadIdentities(filepath.Join(dir, keyName), pf)
+	ids, err := LoadIdentities(filepath.Join(dir, KeyName), pf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestLockRefusesClassicKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub := filepath.Join(t.TempDir(), pubName)
+	pub := filepath.Join(t.TempDir(), PubName)
 	writeFile(t, pub, []byte(old.Recipient().String()+"\n"), 0o644, time.Now())
 	dir := t.TempDir()
 	p := filepath.Join(dir, "a.txt")
@@ -92,7 +92,7 @@ func TestLockedFileIsPostQuantum(t *testing.T) {
 	if !strings.Contains(head, "mlkem768x25519") || strings.Contains(head, "-> X25519") {
 		t.Errorf("not a post-quantum age file:\n%s", head)
 	}
-	if _, err := unlockFile(src, t.TempDir(), []age.Identity{id}, false); err != nil {
+	if _, err := UnlockFile(src, t.TempDir(), []age.Identity{id}, false); err != nil {
 		t.Fatal(err)
 	}
 }
