@@ -1,17 +1,17 @@
-package main
+package vault
 
 import (
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
+
+	"github.com/mas-projects/stego/internal/ui"
 )
 
 // Temp files are removed by defers on normal exit, but defers do not run on
 // Ctrl-C or SIGTERM. unlock temp files hold plaintext, so every live temp
-// file is tracked here and removed by the signal handler.
+// file is tracked here and removed by the signal handler (RemoveTemps).
 
 var temps = struct {
 	sync.Mutex
@@ -35,9 +35,9 @@ func trackTemp(rm func()) (untrack func()) {
 	}
 }
 
-// removeTemps runs every registered cleanup and returns how many ran. The
+// RemoveTemps runs every registered cleanup and returns how many ran. The
 // lock is kept so no new temp file is registered afterwards.
-func removeTemps() int {
+func RemoveTemps() int {
 	temps.Lock()
 	n := len(temps.rm)
 	for id, rm := range temps.rm {
@@ -47,32 +47,14 @@ func removeTemps() int {
 	return n
 }
 
-// handleSignals removes temp files on SIGINT/SIGTERM and exits 130/143.
-func handleSignals() {
-	c := make(chan os.Signal, 1)
-	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		sig := <-c
-		if n := removeTemps(); n > 0 {
-			warnLine("interrupted: %d temporary file(s) removed", n)
-		} else {
-			warnLine("interrupted")
-		}
-		if sig == syscall.SIGTERM {
-			os.Exit(143)
-		}
-		os.Exit(130)
-	}()
-}
-
 func isTemp(path string) bool {
-	return strings.HasPrefix(filepath.Base(path), tmpPrefix)
+	return strings.HasPrefix(filepath.Base(path), TmpPrefix)
 }
 
 // warnLeftover reports a temp file left by an interrupted or crashed run
 // (SIGKILL, power loss): it may hold plaintext.
 func warnLeftover(path string) {
-	warnLine("%s: left by an interrupted run, may contain plaintext: check it and delete it", path)
+	ui.WarnLine("%s: left by an interrupted run, may contain plaintext: check it and delete it", path)
 }
 
 // tempFile is a temp file registered for cleanup on interrupt. Defer Done

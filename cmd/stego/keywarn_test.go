@@ -7,19 +7,22 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mas-projects/stego/internal/keys"
+	"github.com/mas-projects/stego/internal/testutil"
 )
 
 func TestLoadIdentitiesWarnsOnSharedKey(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no unix permissions")
 	}
-	id, _ := testKeys(t)
-	key := writeTestKey(t, id, "test passphrase")
-	pf := writePassFile(t, "test passphrase")
+	id, _ := testutil.TestKeys(t)
+	key := testutil.WriteTestKey(t, id, "test passphrase")
+	pf := testutil.WritePassFile(t, "test passphrase")
 	for mode, warn := range map[os.FileMode]bool{0o600: false, 0o400: false, 0o640: true, 0o644: true, 0o606: true} {
 		os.Chmod(key, mode)
-		out := captureOutput(t, func() {
-			if _, err := loadIdentities(key, pf); err != nil {
+		out := testutil.CaptureOutput(t, func() {
+			if _, err := keys.LoadIdentities(key, pf); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -30,18 +33,18 @@ func TestLoadIdentitiesWarnsOnSharedKey(t *testing.T) {
 }
 
 func TestWarnKeyNextToEncryptedFiles(t *testing.T) {
-	id, pub := testKeys(t)
-	pf := writePassFile(t, "test passphrase")
+	id, pub := testutil.TestKeys(t)
+	pf := testutil.WritePassFile(t, "test passphrase")
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "a.txt"), []byte("ciao"), 0o600, time.Now())
-	captureOutput(t, func() { cmdLock([]string{"-k", pub, dir}) })
+	testutil.WriteFile(t, filepath.Join(dir, "a.txt"), []byte("ciao"), 0o600, time.Now())
+	testutil.CaptureOutput(t, func() { cmdLock([]string{"-k", pub, dir}) })
 
-	elsewhere := writeTestKey(t, id, "test passphrase")
-	next := filepath.Join(dir, keyName)
-	writeFile(t, next, mustRead(t, elsewhere), 0o600, time.Now())
+	elsewhere := testutil.WriteTestKey(t, id, "test passphrase")
+	next := filepath.Join(dir, keys.KeyName)
+	testutil.WriteFile(t, next, testutil.MustRead(t, elsewhere), 0o600, time.Now())
 
 	for _, key := range []string{elsewhere, next} {
-		out := captureOutput(t, func() {
+		out := testutil.CaptureOutput(t, func() {
 			if err := cmdLs([]string{"-k", key, "-passphrase-file", pf, dir}); err != nil {
 				t.Error(err)
 			}
@@ -51,7 +54,7 @@ func TestWarnKeyNextToEncryptedFiles(t *testing.T) {
 		}
 	}
 	os.Remove(next)
-	out := captureOutput(t, func() { cmdUnlock([]string{"-k", elsewhere, "-passphrase-file", pf, dir}) })
+	out := testutil.CaptureOutput(t, func() { cmdUnlock([]string{"-k", elsewhere, "-passphrase-file", pf, dir}) })
 	if strings.Contains(out, "stored next to") {
 		t.Errorf("warning without a key in the folder:\n%s", out)
 	}
