@@ -504,12 +504,9 @@ func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, err
 	if hdr.Typeflag != tar.TypeReg {
 		return "", errors.New("bad content: not a regular file entry")
 	}
-	if hasUnsafeChars(hdr.Name) {
-		return "", fmt.Errorf("refusing name with control characters %q", hdr.Name)
-	}
-	local := filepath.FromSlash(hdr.Name)
-	if !filepath.IsLocal(local) {
-		return "", fmt.Errorf("refusing unsafe path %q", hdr.Name)
+	local, err := checkStoredName(hdr.Name)
+	if err != nil {
+		return "", err
 	}
 	dest := filepath.Join(outDir, local)
 
@@ -588,6 +585,25 @@ func unlockFile(src, outDir string, ids []age.Identity, force bool) (string, err
 		warnLine("%s: cannot set modification time: %v", dest, err)
 	}
 	return dest, nil
+}
+
+// checkStoredName validates the name stored in a .age file, which anyone
+// holding the public key can choose, and returns it as a local path.
+func checkStoredName(name string) (string, error) {
+	if hasUnsafeChars(name) {
+		return "", fmt.Errorf("refusing name with control characters %q", name)
+	}
+	local := filepath.FromSlash(name)
+	if !filepath.IsLocal(local) {
+		return "", fmt.Errorf("refusing unsafe path %q", name)
+	}
+	// A name stego itself would treat as encrypted or temporary could
+	// replace another .age file (unlock -force -rm) or hide as a temp file.
+	base := filepath.Base(local)
+	if strings.HasSuffix(strings.ToLower(base), ext) || isTemp(base) {
+		return "", fmt.Errorf("refusing reserved name %q", name)
+	}
+	return local, nil
 }
 
 func cmdLs(args []string) error {

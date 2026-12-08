@@ -335,19 +335,23 @@ func TestUnlockRejectsMaliciousContent(t *testing.T) {
 		return tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: name}, []byte("pwned")}
 	}
 	cases := map[string][]tarEntry{
-		"parent dir":        {reg("../x")},
-		"nested parent dir": {reg("a/../../x")},
-		"absolute path":     {reg("/tmp/x")},
-		"empty name":        {reg("")},
-		"OSC 52 in name":    {reg("\x1b]52;c;cHduZWQ=\x07x")},
-		"newline in name":   {reg("a\nb")},
-		"bidi override":     {reg("invoice\u202Efdp.exe")},
-		"invalid UTF-8":     {reg("bad\xffname")},
-		"symlink entry":     {{tar.Header{Typeflag: tar.TypeSymlink, Name: "x", Linkname: "/etc/passwd"}, nil}},
-		"dir entry":         {{tar.Header{Typeflag: tar.TypeDir, Name: "x/"}, nil}},
-		"hard link entry":   {{tar.Header{Typeflag: tar.TypeLink, Name: "x", Linkname: "y"}, nil}},
-		"extra entry":       {reg("a.txt"), reg("b.txt")},
-		"no entry":          {},
+		"parent dir":         {reg("../x")},
+		"nested parent dir":  {reg("a/../../x")},
+		"absolute path":      {reg("/tmp/x")},
+		"empty name":         {reg("")},
+		"OSC 52 in name":     {reg("\x1b]52;c;cHduZWQ=\x07x")},
+		"newline in name":    {reg("a\nb")},
+		"bidi override":      {reg("invoice\u202Efdp.exe")},
+		"invalid UTF-8":      {reg("bad\xffname")},
+		".age name":          {reg("k43chqa7fsyp3oitp5wm5y2uku.age")},
+		".AGE in sub-folder": {reg("sub/X.AGE")},
+		"temp file name":     {reg(tmpPrefix + "abc")},
+		"temp in sub-folder": {reg("sub/" + tmpPrefix + "abc")},
+		"symlink entry":      {{tar.Header{Typeflag: tar.TypeSymlink, Name: "x", Linkname: "/etc/passwd"}, nil}},
+		"dir entry":          {{tar.Header{Typeflag: tar.TypeDir, Name: "x/"}, nil}},
+		"hard link entry":    {{tar.Header{Typeflag: tar.TypeLink, Name: "x", Linkname: "y"}, nil}},
+		"extra entry":        {reg("a.txt"), reg("b.txt")},
+		"no entry":           {},
 	}
 	for name, entries := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -577,4 +581,23 @@ func TestUnlockFailureSanitised(t *testing.T) {
 		t.Fatal("name with control characters accepted")
 	}
 	assertNoEscapes(t, captureOutput(t, func() { failLine("x", err) }))
+}
+
+// A crafted name equal to another .age file must not replace it (with
+// unlock -force -rm the victim would be lost before being decrypted).
+func TestUnlockForceKeepsOtherAgeFiles(t *testing.T) {
+	id, _ := testKeys(t)
+	dir := t.TempDir()
+	victim := craftAge(t, dir, id.Recipient(),
+		tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: "doc.txt"}, []byte("important")})
+	before := mustRead(t, victim)
+	junk := craftAge(t, dir, id.Recipient(),
+		tarEntry{tar.Header{Typeflag: tar.TypeReg, Name: filepath.Base(victim)}, []byte("junk")})
+
+	if _, err := unlockFile(junk, dir, []age.Identity{id}, true); err == nil {
+		t.Error("name of another .age file accepted")
+	}
+	if !bytes.Equal(mustRead(t, victim), before) {
+		t.Fatal("other .age file replaced")
+	}
 }
