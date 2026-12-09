@@ -458,3 +458,40 @@ func TestUnlockMasksCraftedMode(t *testing.T) {
 		t.Errorf("mode %v, want -rwxr-xr-x", fi.Mode())
 	}
 }
+
+// The key line and the closing line are each set apart by a blank line, and
+// the closing line carries no glyph (issue #5).
+func TestOutputLayout(t *testing.T) {
+	id, pub := testutil.TestKeys(t)
+	key := testutil.WriteTestKey(t, id, "test passphrase")
+	pf := testutil.WritePassFile(t, "test passphrase\n")
+	dir := t.TempDir()
+	testutil.WriteFile(t, filepath.Join(dir, "a.txt"), []byte("ciao"), 0o644, time.Now())
+
+	run := map[string]func() error{
+		"lock":   func() error { return cmdLock([]string{"-k", pub, dir}) },
+		"ls":     func() error { return cmdLs([]string{"-k", key, "-passphrase-file", pf, dir}) },
+		"verify": func() error { return cmdVerify([]string{"-k", key, "-passphrase-file", pf, dir}) },
+		"unlock": func() error { return cmdUnlock([]string{"-k", key, "-passphrase-file", pf, "-rm", dir}) },
+	}
+	for _, name := range []string{"lock", "ls", "verify", "unlock"} {
+		var err error
+		out := testutil.CaptureOutput(t, func() { err = run[name]() })
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+		n := len(lines)
+		for i, l := range lines {
+			if strings.Contains(l, " key ") && (i+1 >= n || lines[i+1] != "") {
+				t.Errorf("%s: no blank line after the key line:\n%s", name, out)
+			}
+		}
+		if n < 2 || lines[n-2] != "" {
+			t.Errorf("%s: no blank line before the closing line:\n%s", name, out)
+		}
+		if last := lines[n-1]; !strings.HasPrefix(last, "1 file(s)") {
+			t.Errorf("%s: closing line %q does not start with the count", name, last)
+		}
+	}
+}

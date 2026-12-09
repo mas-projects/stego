@@ -91,6 +91,7 @@ func cmdLock(args []string) error {
 		note = "matches the expected fingerprint"
 	}
 	keyLine(keys.Fingerprint(rcpt), note)
+	fmt.Println()
 	protected := map[string]bool{}
 	if abs, err := filepath.Abs(*pubPath); err == nil {
 		protected[abs] = true
@@ -271,7 +272,7 @@ func cmdLs(args []string) error {
 			ui.Dim(e.hdr.ModTime.Format("2006-01-02 15:04")), ui.Bold(ui.Safe(e.hdr.Name)),
 			ui.Dim(ui.G.Back), ui.Dim(ui.Safe(filepath.Base(e.src))))
 	}
-	fmt.Printf("%s %s\n", ui.G.Dino, ui.Dim(fmt.Sprintf("%d file(s), %s", len(entries), ui.HumanSize(total))))
+	fmt.Printf("\n%s\n", ui.Dim(fmt.Sprintf("%d file(s), %s", len(entries), ui.HumanSize(total))))
 	if failed > 0 {
 		return reported{failed}
 	}
@@ -289,6 +290,7 @@ func showIdentities(ids []age.Identity) {
 		}
 		keyLine(k.FP, note)
 	}
+	fmt.Println()
 }
 
 func expectedFingerprint(flagValue string) string {

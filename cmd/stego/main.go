@@ -22,7 +22,7 @@ import (
 
 // version is the last milestone completed on main; release builds set it
 // from the git tag (-ldflags "-X main.version=...").
-var version = "0.3.0"
+var version = "0.3.1"
 
 func main() {
 	ui.Init()
