@@ -90,6 +90,7 @@ Le opzioni possono stare prima o dopo i percorsi (`stego lock ~/Segreti -n`). Un
 - `lock -n`: prova a vuoto, mostra cosa verrebbe cifrato.
 - `lock -keep`: cifra senza cancellare gli originali.
 - `lock -no-pad`: niente padding (vedi sotto): il file `.age` rivela la dimensione esatta dell'originale.
+- `lock -names`: tiene il nome originale (`contratto.pdf` → `contratto.pdf.age`) e la struttura delle cartelle, così trovi e decifri un solo file senza `ls`. I nomi diventano visibili a chi vede la cartella (vedi "Modello di minaccia"). Un `.age` esistente con lo stesso nome non viene mai sovrascritto: quel file viene saltato e l'originale resta.
 - `unlock -force`: sovrascrive i file esistenti.
 - `-k FILE`: usa una chiave in un percorso diverso da quello predefinito.
 - `-passphrase-file FILE` (`keygen`, `unlock`, `ls`, `verify`): legge la passphrase da un file invece che dal terminale, utile negli script; `-` legge da stdin. Il file deve essere leggibile solo da te (`chmod 600`). La variabile `STEGO_PASSPHRASE` non è più supportata.
@@ -101,7 +102,7 @@ Percorso predefinito delle chiavi: `~/Library/Application Support/stego` (Mac), 
 Esempio di output:
 
 ```
-🦕 stego 0.3.1 · lock
+🦕 stego 0.4.0 · lock
 🔑 key 8baf-e12b-3810-e41a-c1a2
 
 🔒 Documenti/contratto.pdf  → k43chqa7fsyp3oitp5wm5y2uku.age
@@ -139,7 +140,7 @@ Su un nuovo dispositivo controlla che l'impronta mostrata da `stego lock -n` sia
 
 **Da cosa ti protegge stego**
 
-- Chi ottiene i file `.age` (un account Drive violato, una chiavetta persa, un backup copiato) non legge né il contenuto né i nomi dei file né la struttura delle cartelle, e conosce solo la dimensione approssimativa (padding).
+- Chi ottiene i file `.age` (un account Drive violato, una chiavetta persa, un backup copiato) non legge né il contenuto né i nomi dei file né la struttura delle cartelle (salvo `lock -names`), e conosce solo la dimensione approssimativa (padding).
 - Neanche in futuro, con un computer quantistico: le chiavi sono ibride post-quantum.
 - Un file `.age` manomesso, troncato o sostituito con dati casuali viene rifiutato; `stego verify` lo scopre senza scrivere nulla.
 - Un file `.age` costruito apposta da qualcuno non può scrivere fuori dalla cartella di destinazione (nemmeno con link simbolici o nomi come `../`), non sovrascrive altri `.age`, non dà permessi larghi ai file e non può manipolare il terminale con sequenze di escape.
@@ -155,6 +156,7 @@ Su un nuovo dispositivo controlla che l'impronta mostrata da `stego lock -n` sia
 - **La perdita delle chiavi.** Senza `stego.key` e passphrase nessuno, nemmeno tu, recupera i file.
 - **I resti degli originali su disco.** Su SSD e telefoni i file cancellati possono restare leggibili: serve la cifratura del disco (FileVault, BitLocker).
 - **Alcuni metadati**: il numero dei file, la loro dimensione approssimativa e le date dei file `.age`.
+- **I nomi, con `lock -names`.** Chi vede la cartella (anche il fornitore del cloud) legge i nomi dei file e delle cartelle: un nome come `diagnosi-2026.pdf` dice già molto. Il contenuto resta cifrato.
 
 ## Sicurezza: cosa sapere
 
