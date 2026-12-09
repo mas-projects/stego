@@ -45,7 +45,7 @@ Minimum Go: 1.26 (required by `golang.org/x/crypto`); `toolchain go1.27.4` in go
 ## Release
 
 - Tag `vX.Y.Z` on `main` → `.github/workflows/release.yml` runs GoReleaser (`.goreleaser.yaml`): archives for darwin amd64/arm64, windows amd64, linux amd64/arm64/386 (iSH), android arm64 (Termux); `checksums.txt` signed keyless with cosign (`checksums.txt.sigstore.json`); SLSA build provenance (`gh attestation verify`); Homebrew cask pushed to `mas-projects/homebrew-tap`.
-- Secret needed: `HOMEBREW_TAP_GITHUB_TOKEN` (fine-grained PAT, Contents read/write on `mas-projects/homebrew-tap` only).
+- Secret needed: `HOMEBREW_TAP_DEPLOY_KEY` (private half of an ed25519 deploy key with write access on `mas-projects/homebrew-tap` only; no expiry). To rotate: new key, `gh repo deploy-key add --allow-write` on the tap, `gh secret set` on stego, delete the old deploy key.
 - Builds are reproducible (`-trimpath`, empty build ID, `mod_timestamp`): two `goreleaser release --snapshot --clean --skip=sign,publish` runs give identical checksums. Check with `goreleaser check` after editing the config.
 - Decisions (stego-dev#18): repo public at release, cosign keyless, archives + Homebrew tap, no .deb; MIT license. Mac binaries are not Apple-signed: the cask removes the quarantine flag.
 
@@ -57,7 +57,7 @@ Minimum Go: 1.26 (required by `golang.org/x/crypto`); `toolchain go1.27.4` in go
 ## Work tracking
 
 - Public repo: `mas-projects/stego` (issues, PRs, releases from 0.3.0 on).
-- Development history 0.1.0–0.3.0 lives in the **private** `mas-projects/stego-dev` (issues and PRs #1–#50; references written as `stego-dev#N`). The public history was rewritten to hide a personal email: never push `stego-dev` history to the public repo. Local remote `dev` points to it.
+- Development history 0.1.0–0.3.0 lives in the **private, archived** (read-only) `mas-projects/stego-dev` (issues and PRs #1–#50; references written as `stego-dev#N`). The public history was rewritten to hide a personal email: never push `stego-dev` history to the public repo. Local remote `dev` points to it.
 - Commits use the GitHub noreply email (set in this repo's git config).
 - Milestones: 0.1.0 critical fixes and 0.2.0 hardening (done, in stego-dev); 0.3.0 package layout, CI, official release (release tracked in issue #1 here).
 
