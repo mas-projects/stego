@@ -11,7 +11,7 @@ import (
 	"golang.org/x/term"
 )
 
-// LegacyEnvPass was removed (#6): it is only detected to warn.
+// LegacyEnvPass was removed (stego-dev#6): it is only detected to warn.
 const LegacyEnvPass = "STEGO_PASSPHRASE" // #nosec G101 -- a variable name, not a credential
 
 const (
