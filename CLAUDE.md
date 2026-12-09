@@ -13,7 +13,7 @@ go test -run '^$' -fuzz FuzzUnlockFile -fuzztime 60s -fuzzminimizetime 5s ./inte
 PATH=<dir with stego, age, age-plugin-batchpass>:$PATH scripts/recovery-test.sh
 ```
 
-CI (`.github/workflows/ci.yml`, actions pinned by SHA, Dependabot weekly): tests with `-race` on Linux/macOS/Windows; lint job (gofmt, `go mod tidy -diff`, bidi characters, `GOOS=windows go vet`, staticcheck, govulncheck, gosec with G304 excluded, cross-build of every release target); 60 s fuzz; recovery with the age CLI v1.3.0 (minimum promised in README) and GNU tar. Tool versions are pinned in the workflow `env`. Deliberate lint exceptions are annotated in code (`//lint:ignore`, `#nosec <rule> -- reason`).
+CI (`.github/workflows/ci.yml`, actions pinned by SHA, Dependabot weekly): tests with `-race` on Linux/macOS/Windows; lint job (gofmt, `go mod tidy -diff`, bidi characters, `GOOS=windows go vet`, staticcheck, govulncheck, gosec with G304 excluded, cross-build of every release target); 60 s fuzz; recovery with the age CLI v1.3.0 (minimum promised in README) and GNU tar. Tool versions are pinned in the workflow `env` (keep `GOVULNCHECK` aligned between `ci.yml` and `vulncheck.yml`). `.github/workflows/vulncheck.yml` runs govulncheck every Monday on `main` (failures are emailed); Dependabot security updates are on. Dependabot PRs are merged by hand, never auto-merged. Deliberate lint exceptions are annotated in code (`//lint:ignore`, `#nosec <rule> -- reason`).
 
 Module: `github.com/mas-projects/stego`. Version: `version` variable in `cmd/stego/main.go` (currently 0.4.0) = the last release on `main`; bump it in the PR that closes a milestone. Release builds set it from the tag (`-X main.version`).
 
