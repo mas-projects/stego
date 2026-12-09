@@ -132,7 +132,7 @@ func TestMain(m *testing.M) {
 
 func TestScryptWorkFactor(t *testing.T) {
 	if keys.DefaultScryptWorkFactor != 20 {
-		t.Errorf("default work factor %d, want 20 (decided in #8)", keys.DefaultScryptWorkFactor)
+		t.Errorf("default work factor %d, want 20 (decided in stego-dev#8)", keys.DefaultScryptWorkFactor)
 	}
 	// keygen writes the configured factor in the key file header.
 	dir := t.TempDir()

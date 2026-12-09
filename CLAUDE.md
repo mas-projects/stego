@@ -32,12 +32,12 @@ Minimum Go: 1.26 (required by `golang.org/x/crypto`); `toolchain go1.27.4` in go
 
 - Anyone with `stego.pub` can create valid `.age` files (age does not authenticate the sender): treat every `.age` file and every decrypted tar header as untrusted input.
 - Recovery without stego must keep working: `age -d -i stego.key FILE.age | tar -x` (age CLI ≥ 1.3.0 for hybrid keys).
-- Keys are post-quantum only (decided for #24): keygen creates hybrid keys, lock refuses X25519 public keys; unlock/ls still read X25519 identities (old files). No migration command.
+- Keys are post-quantum only (decided for stego-dev#24): keygen creates hybrid keys, lock refuses X25519 public keys; unlock/ls still read X25519 identities (old files). No migration command.
 - unlock writes only through `os.Root` (no escape via symlinks); every name or error printed goes through `ui.Safe()` (the `ui` line helpers already do it).
 - Every temp file goes through `newTempFile` (internal/vault) (registered for interrupt cleanup; unlock temp files hold plaintext).
 - lock never follows or deletes a swapped path (Lstat + `os.SameFile` before open and before delete; test hooks `testHookBeforeOpen` / `testHookBeforeRemove`).
-- Private key: scrypt work factor 2^20 (~1 GiB, ~3 s to open; decided in #8). Tests lower it in `TestMain` (cmd/stego).
-- Padding on by default (decided in #14); restored permissions masked to 0755; stored names ending in `.age` or starting with `.stego-tmp-` refused.
+- Private key: scrypt work factor 2^20 (~1 GiB, ~3 s to open; decided in stego-dev#8). Tests lower it in `TestMain` (cmd/stego).
+- Padding on by default (decided in stego-dev#14); restored permissions masked to 0755; stored names ending in `.age` or starting with `.stego-tmp-` refused.
 - No passphrase in environment variables: terminal or `-passphrase-file` only; every keygen source is validated.
 - Security fixes come with a regression test and a mutation check (remove the safeguard, the test must fail).
 - No raw bidi/control characters in sources (Trojan Source): write them as `\u` / `\x` escapes.
@@ -47,7 +47,7 @@ Minimum Go: 1.26 (required by `golang.org/x/crypto`); `toolchain go1.27.4` in go
 - Tag `vX.Y.Z` on `main` → `.github/workflows/release.yml` runs GoReleaser (`.goreleaser.yaml`): archives for darwin amd64/arm64, windows amd64, linux amd64/arm64/386 (iSH), android arm64 (Termux); `checksums.txt` signed keyless with cosign (`checksums.txt.sigstore.json`); SLSA build provenance (`gh attestation verify`); Homebrew cask pushed to `mas-projects/homebrew-tap`.
 - Secret needed: `HOMEBREW_TAP_GITHUB_TOKEN` (fine-grained PAT, Contents read/write on `mas-projects/homebrew-tap` only).
 - Builds are reproducible (`-trimpath`, empty build ID, `mod_timestamp`): two `goreleaser release --snapshot --clean --skip=sign,publish` runs give identical checksums. Check with `goreleaser check` after editing the config.
-- Decisions (#18): repo public at release, cosign keyless, archives + Homebrew tap, no .deb; MIT license. Mac binaries are not Apple-signed: the cask removes the quarantine flag.
+- Decisions (stego-dev#18): repo public at release, cosign keyless, archives + Homebrew tap, no .deb; MIT license. Mac binaries are not Apple-signed: the cask removes the quarantine flag.
 
 ## Docs
 
@@ -56,10 +56,9 @@ Minimum Go: 1.26 (required by `golang.org/x/crypto`); `toolchain go1.27.4` in go
 
 ## Work tracking
 
-Work is split into GitHub issues on `mas-projects/stego`, grouped by milestone:
-
-- 0.1.0: critical fixes (build, baseline tests, exploitable issues) — done
-- 0.2.0: hardening and cleanup — done
-- 0.3.0: package layout, CI, official release with packages for every target (no tag/release before it), docs
+- Public repo: `mas-projects/stego` (issues, PRs, releases from 0.3.0 on).
+- Development history 0.1.0–0.3.0 lives in the **private** `mas-projects/stego-dev` (issues and PRs #1–#50; references written as `stego-dev#N`). The public history was rewritten to hide a personal email: never push `stego-dev` history to the public repo. Local remote `dev` points to it.
+- Commits use the GitHub noreply email (set in this repo's git config).
+- Milestones: 0.1.0 critical fixes and 0.2.0 hardening (done, in stego-dev); 0.3.0 package layout, CI, official release (release tracked in issue #1 here).
 
 One branch per issue (`fix/<n>-<slug>`), PR closes the issue, merge commit into `main`.
