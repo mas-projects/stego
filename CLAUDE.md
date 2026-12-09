@@ -48,7 +48,7 @@ Minimum Go: 1.26 (required by `golang.org/x/crypto`); `toolchain go1.27.4` in go
 - Tag `vX.Y.Z` on `main` → `.github/workflows/release.yml` runs GoReleaser (`.goreleaser.yaml`): archives for darwin amd64/arm64, windows amd64, linux amd64/arm64/386 (iSH), android arm64 (Termux); `checksums.txt` signed keyless with cosign (`checksums.txt.sigstore.json`); SLSA build provenance (`gh attestation verify`); Homebrew cask pushed to `mas-projects/homebrew-tap`.
 - Secret needed: `HOMEBREW_TAP_DEPLOY_KEY` (private half of an ed25519 deploy key with write access on `mas-projects/homebrew-tap` only; no expiry). To rotate: new key, `gh repo deploy-key add --allow-write` on the tap, `gh secret set` on stego, delete the old deploy key.
 - Builds are reproducible (`-trimpath`, empty build ID, `mod_timestamp`): two `goreleaser release --snapshot --clean --skip=sign,publish` runs give identical checksums. Check with `goreleaser check` after editing the config.
-- Decisions (stego-dev#18): repo public at release, cosign keyless, archives + Homebrew tap, no .deb; MIT license. Mac binaries are not Apple-signed: the cask removes the quarantine flag.
+- Release decisions: repo public at release, cosign keyless, archives + Homebrew tap, no .deb; MIT license. Mac binaries are not Apple-signed: the cask removes the quarantine flag.
 
 ## Docs
 
