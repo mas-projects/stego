@@ -20,7 +20,9 @@ import (
 	"github.com/mas-projects/stego/internal/vault"
 )
 
-const version = "0.2.0"
+// version is the last milestone completed on main; release builds set it
+// from the git tag (-ldflags "-X main.version=...").
+var version = "0.3.0"
 
 func main() {
 	ui.Init()
