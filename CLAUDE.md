@@ -1,6 +1,6 @@
 # stego
 
-CLI in Go that encrypts files in place with age (post-quantum hybrid keys ML-KEM-768 + X25519, ChaCha20-Poly1305). See README.md (Italian) for usage.
+CLI in Go that encrypts files in place with age (post-quantum hybrid keys ML-KEM-768 + X25519, ChaCha20-Poly1305). See README.md (English) for usage.
 
 ## Commands
 
@@ -52,7 +52,7 @@ Minimum Go: 1.26 (required by `golang.org/x/crypto`); `toolchain go1.27.4` in go
 
 ## Docs
 
-- README.md (Italian): usage, threat model ("Modello di minaccia": keep it in sync with what the code guarantees), recovery without stego.
+- README.md (English): installation (Homebrew, Windows, Termux), usage, threat model ("Threat model": keep it in sync with what the code guarantees), recovery without stego.
 - SECURITY.md (English): private reporting via GitHub, scope.
 
 ## Work tracking

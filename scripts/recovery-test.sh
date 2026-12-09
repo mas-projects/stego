@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks that files locked by stego can be recovered with the age CLI and
-# tar alone (README, "Recupero senza stego"). Needs: stego, age and
+# tar alone (README, "Recovery without stego"). Needs: stego, age and
 # age-plugin-batchpass on PATH.
 set -euo pipefail
 
