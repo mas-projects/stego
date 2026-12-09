@@ -101,7 +101,9 @@ Percorso predefinito delle chiavi: `~/Library/Application Support/stego` (Mac), 
 Esempio di output:
 
 ```
-🦕 stego 0.3.0 · lock
+🦕 stego 0.3.1 · lock
+🔑 key 8baf-e12b-3810-e41a-c1a2
+
 🔒 Documenti/contratto.pdf  → k43chqa7fsyp3oitp5wm5y2uku.age
 🔒 Foto/2024/IMG_0001.jpg   → s7d72zooztvudzkqwz2h7ebx6q.age
 
