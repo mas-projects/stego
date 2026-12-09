@@ -127,10 +127,16 @@ Sul telefono tieni **solo** `stego.pub`: può cifrare ma non decifrare. Se perdi
 
 1. Installa **Termux da F-Droid** (https://f-droid.org) o dalle [release ufficiali](https://github.com/termux/termux-app/releases) (`.apk` con `arm64-v8a`). Non quello del Play Store: è vecchio.
 2. Una volta sola, in Termux: `termux-setup-storage` e concedi l'accesso ai file.
-3. Installa o aggiorna stego incollando questo blocco (scarica l'ultima versione, controlla il checksum, installa):
+3. Aggiorna Termux e aspetta che torni il prompt `$`, rispondendo alle domande se compaiono (Invio accetta la scelta proposta):
 
    ```sh
-   pkg update -y && pkg upgrade -y
+   pkg upgrade
+   ```
+
+   Va fatto da solo: se le righe seguenti fossero incollate insieme, una sua domanda le consumerebbe come risposte.
+4. Installa o aggiorna stego incollando questo blocco (scarica l'ultima versione, controlla il checksum, installa):
+
+   ```sh
    u=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/mas-projects/stego/releases/latest)
    v=${u##*/v}
    cd ~
@@ -144,7 +150,7 @@ Sul telefono tieni **solo** `stego.pub`: può cifrare ma non decifrare. Se perdi
    ```
 
    Deve stampare `...: OK` e poi la versione. Se il checksum non torna, stego non viene installato.
-4. Una volta sola: metti `stego.pub` nella cartella Download del telefono, poi (sostituisci l'impronta con la tua):
+5. Una volta sola: metti `stego.pub` nella cartella Download del telefono, poi (sostituisci l'impronta con la tua):
 
    ```sh
    mkdir -p ~/.config/stego
