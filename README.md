@@ -118,10 +118,45 @@ Esempio di output:
 
 ## Telefono
 
-- **Android:** installa Termux da F-Droid, poi `termux-setup-storage`. Copia il binario `stego` dell'archivio `android_arm64` e solo `stego.pub`, e cifra ad esempio `~/storage/shared/Segreti`.
+- **Android:** vedi sotto.
 - **iPhone:** nell'app iSH copia il binario `stego` dell'archivio `linux_386` e `stego.pub`. iSH è lento (emula x86): va bene per documenti, non per gigabyte di foto.
 
 Sul telefono tieni **solo** `stego.pub`: può cifrare ma non decifrare. Se perdi il telefono, i file restano al sicuro.
+
+### Android (Termux)
+
+1. Installa **Termux da F-Droid** (https://f-droid.org) o dalle [release ufficiali](https://github.com/termux/termux-app/releases) (`.apk` con `arm64-v8a`). Non quello del Play Store: è vecchio.
+2. Una volta sola, in Termux: `termux-setup-storage` e concedi l'accesso ai file.
+3. Installa o aggiorna stego incollando questo blocco (scarica l'ultima versione, controlla il checksum, installa):
+
+   ```sh
+   pkg update -y && pkg upgrade -y
+   u=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/mas-projects/stego/releases/latest)
+   v=${u##*/v}
+   cd ~
+   curl -fLO "https://github.com/mas-projects/stego/releases/download/v$v/stego_${v}_android_arm64.tar.gz"
+   curl -fLO "https://github.com/mas-projects/stego/releases/download/v$v/checksums.txt"
+   grep android_arm64 checksums.txt | sha256sum -c - \
+     && tar -xzf "stego_${v}_android_arm64.tar.gz" stego \
+     && mv stego "$PREFIX/bin/" \
+     && stego version
+   rm -f "stego_${v}_android_arm64.tar.gz" checksums.txt
+   ```
+
+   Deve stampare `...: OK` e poi la versione. Se il checksum non torna, stego non viene installato.
+4. Una volta sola: metti `stego.pub` nella cartella Download del telefono, poi (sostituisci l'impronta con la tua):
+
+   ```sh
+   mkdir -p ~/.config/stego
+   cp ~/storage/downloads/stego.pub ~/.config/stego/
+   echo 'export STEGO_EXPECT=xxxx-xxxx-xxxx-xxxx-xxxx' >> ~/.bashrc
+   source ~/.bashrc
+   stego lock -n ~/storage/shared/Download
+   ```
+
+   La riga `key` deve mostrare la tua impronta. Cifra ad esempio `~/storage/shared/Segreti`.
+
+Su Samsung, se con la tastiera aperta non vedi l'output dei comandi, usa Gboard come tastiera.
 
 ## Impronta della chiave
 
