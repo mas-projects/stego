@@ -19,9 +19,44 @@ stego non inventa nulla: usa la libreria **age** di Filippo Valsorda (ex respons
 
 Per **cifrare** basta la chiave pubblica (`stego.pub`); per **decifrare** servono la chiave privata (`stego.key`) **e** la passphrase.
 
-## Compilazione (una volta)
+## Installazione
 
-Serve Go 1.26 o superiore (`brew install go`).
+**Mac (e Linux con Homebrew):**
+
+```
+brew install mas-projects/tap/stego
+```
+
+**Tutti gli altri sistemi:** scarica dalla [pagina delle release](https://github.com/mas-projects/stego/releases/latest) l'archivio giusto, più `checksums.txt` e `checksums.txt.sigstore.json`:
+
+| Sistema | Archivio |
+|---|---|
+| Windows | `stego_<versione>_windows_amd64.zip` |
+| Linux | `stego_<versione>_linux_amd64.tar.gz` (o `arm64`) |
+| Android (Termux) | `stego_<versione>_android_arm64.tar.gz` |
+| iPhone (iSH) | `stego_<versione>_linux_386.tar.gz` |
+| Mac senza Homebrew | `stego_<versione>_darwin_arm64.tar.gz` (Apple Silicon) o `darwin_amd64` (Intel) |
+
+**Verifica prima di usarlo.** Un binario modificato potrebbe mandare altrove i tuoi file: controlla che sia quello costruito da questo repository. Serve [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) (`brew install cosign`):
+
+```
+V=0.3.0   # la versione scaricata
+cosign verify-blob checksums.txt \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity "https://github.com/mas-projects/stego/.github/workflows/release.yml@refs/tags/v$V" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+shasum -a 256 -c --ignore-missing checksums.txt    # Linux: sha256sum -c --ignore-missing checksums.txt
+```
+
+Entrambi devono rispondere OK. In alternativa, con la CLI di GitHub: `gh attestation verify <archivio> --repo mas-projects/stego`.
+
+Sul telefono verifica sul computer e copia poi il binario già controllato. Le build sono riproducibili: compilando dallo stesso tag si ottengono gli stessi identici file.
+
+Il binario per Mac non è firmato da Apple: Homebrew toglie da solo il blocco di Gatekeeper; se lo scarichi a mano, dopo averlo verificato: `xattr -d com.apple.quarantine stego`.
+
+## Compilazione dal codice
+
+Serve Go 1.26 o superiore (`brew install go`); `go.mod` richiede il toolchain 1.27.4, che Go scarica da solo.
 
 ```
 cd stego
@@ -66,7 +101,7 @@ Percorso predefinito delle chiavi: `~/Library/Application Support/stego` (Mac), 
 Esempio di output:
 
 ```
-🦕 stego 0.2.0 · lock
+🦕 stego 0.3.0 · lock
 🔒 Documenti/contratto.pdf  → k43chqa7fsyp3oitp5wm5y2uku.age
 🔒 Foto/2024/IMG_0001.jpg   → s7d72zooztvudzkqwz2h7ebx6q.age
 
@@ -80,8 +115,8 @@ Esempio di output:
 
 ## Telefono
 
-- **Android:** installa Termux da F-Droid, poi `termux-setup-storage`. Copia `stego-android` e solo `stego.pub`, e cifra ad esempio `~/storage/shared/Segreti`.
-- **iPhone:** nell'app iSH copia `stego-ish` e `stego.pub`. iSH è lento (emula x86): va bene per documenti, non per gigabyte di foto.
+- **Android:** installa Termux da F-Droid, poi `termux-setup-storage`. Copia il binario `stego` dell'archivio `android_arm64` e solo `stego.pub`, e cifra ad esempio `~/storage/shared/Segreti`.
+- **iPhone:** nell'app iSH copia il binario `stego` dell'archivio `linux_386` e `stego.pub`. iSH è lento (emula x86): va bene per documenti, non per gigabyte di foto.
 
 Sul telefono tieni **solo** `stego.pub`: può cifrare ma non decifrare. Se perdi il telefono, i file restano al sicuro.
 

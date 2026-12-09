@@ -1,0 +1,80 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+version: 2
+
+project_name: stego
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - id: stego
+    main: ./cmd/stego
+    binary: stego
+    env:
+      - CGO_ENABLED=0
+    # Reproducible: no local paths, no build ID, fixed file timestamps.
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -buildid= -X main.version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    # macOS, Windows, Linux (incl. 386 for iSH on iPhone), Android (Termux).
+    goos: [darwin, windows, linux, android]
+    goarch: [amd64, arm64, "386"]
+    ignore:
+      - { goos: darwin, goarch: "386" }
+      - { goos: windows, goarch: "386" }
+      - { goos: windows, goarch: arm64 }
+      - { goos: android, goarch: amd64 }
+      - { goos: android, goarch: "386" }
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - SECURITY.md
+      - LICENSE
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+# Keyless signature of checksums.txt (Sigstore, GitHub Actions OIDC identity).
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--bundle=${signature}", "${artifact}", "--yes"]
+    output: true
+
+homebrew_casks:
+  - name: stego
+    repository:
+      owner: mas-projects
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    homepage: https://github.com/mas-projects/stego
+    description: Encrypt files in place with age (post-quantum keys)
+    binaries: [stego]
+    # Unsigned binary (no Apple Developer ID): drop the quarantine flag so
+    # Gatekeeper does not block it.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/stego"]
+          end
+
+changelog:
+  use: github
+  sort: asc
+
+release:
+  github:
+    owner: mas-projects
+    name: stego

@@ -15,7 +15,7 @@ PATH=<dir with stego, age, age-plugin-batchpass>:$PATH scripts/recovery-test.sh
 
 CI (`.github/workflows/ci.yml`, actions pinned by SHA, Dependabot weekly): tests with `-race` on Linux/macOS/Windows; lint job (gofmt, `go mod tidy -diff`, bidi characters, `GOOS=windows go vet`, staticcheck, govulncheck, gosec with G304 excluded, cross-build of every release target); 60 s fuzz; recovery with the age CLI v1.3.0 (minimum promised in README) and GNU tar. Tool versions are pinned in the workflow `env`. Deliberate lint exceptions are annotated in code (`//lint:ignore`, `#nosec <rule> -- reason`).
 
-Module: `github.com/mas-projects/stego`. Version: `version` constant in `cmd/stego/main.go` (currently 0.2.0) = the last milestone completed on `main`; bump it in the PR that closes a milestone.
+Module: `github.com/mas-projects/stego`. Version: `version` variable in `cmd/stego/main.go` (currently 0.3.0) = the last milestone completed on `main`; bump it in the PR that closes a milestone. Release builds set it from the tag (`-X main.version`).
 
 Minimum Go: 1.26 (required by `golang.org/x/crypto`); `toolchain go1.27.4` in go.mod so builds embed a patched standard library. `go.sum` is committed: never build without it.
 
@@ -41,6 +41,13 @@ Minimum Go: 1.26 (required by `golang.org/x/crypto`); `toolchain go1.27.4` in go
 - No passphrase in environment variables: terminal or `-passphrase-file` only; every keygen source is validated.
 - Security fixes come with a regression test and a mutation check (remove the safeguard, the test must fail).
 - No raw bidi/control characters in sources (Trojan Source): write them as `\u` / `\x` escapes.
+
+## Release
+
+- Tag `vX.Y.Z` on `main` → `.github/workflows/release.yml` runs GoReleaser (`.goreleaser.yaml`): archives for darwin amd64/arm64, windows amd64, linux amd64/arm64/386 (iSH), android arm64 (Termux); `checksums.txt` signed keyless with cosign (`checksums.txt.sigstore.json`); SLSA build provenance (`gh attestation verify`); Homebrew cask pushed to `mas-projects/homebrew-tap`.
+- Secret needed: `HOMEBREW_TAP_GITHUB_TOKEN` (fine-grained PAT, Contents read/write on `mas-projects/homebrew-tap` only).
+- Builds are reproducible (`-trimpath`, empty build ID, `mod_timestamp`): two `goreleaser release --snapshot --clean --skip=sign,publish` runs give identical checksums. Check with `goreleaser check` after editing the config.
+- Decisions (#18): repo public at release, cosign keyless, archives + Homebrew tap, no .deb; MIT license. Mac binaries are not Apple-signed: the cask removes the quarantine flag.
 
 ## Docs
 
