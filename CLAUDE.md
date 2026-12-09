@@ -42,6 +42,11 @@ Minimum Go: 1.26 (required by `golang.org/x/crypto`); `toolchain go1.27.4` in go
 - Security fixes come with a regression test and a mutation check (remove the safeguard, the test must fail).
 - No raw bidi/control characters in sources (Trojan Source): write them as `\u` / `\x` escapes.
 
+## Docs
+
+- README.md (Italian): usage, threat model ("Modello di minaccia": keep it in sync with what the code guarantees), recovery without stego.
+- SECURITY.md (English): private reporting via GitHub, scope.
+
 ## Work tracking
 
 Work is split into GitHub issues on `mas-projects/stego`, grouped by milestone:
