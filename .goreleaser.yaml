@@ -57,7 +57,10 @@ homebrew_casks:
     repository:
       owner: mas-projects
       name: homebrew-tap
-      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+      # Deploy key with write access to homebrew-tap only (no expiry).
+      git:
+        url: git@github.com:mas-projects/homebrew-tap.git
+        private_key: "{{ .Env.HOMEBREW_TAP_DEPLOY_KEY }}"
     homepage: https://github.com/mas-projects/stego
     description: Encrypt files in place with age (post-quantum keys)
     binaries: [stego]
