@@ -22,7 +22,7 @@ import (
 
 // version is the last milestone completed on main; release builds set it
 // from the git tag (-ldflags "-X main.version=...").
-var version = "0.3.1"
+var version = "0.4.0"
 
 func main() {
 	ui.Init()
@@ -71,7 +71,7 @@ func usage() {
 
 Usage (flags before or after the paths; -- before a path that starts with -):
   stego keygen [-dir DIR] [-passphrase-file F]  create key pair
-  stego lock   [-k PUB] [-keep] [-n] [-no-pad] [-expect FP] PATH...
+  stego lock   [-k PUB] [-keep] [-n] [-no-pad] [-names] [-expect FP] PATH...
                                                 encrypt files, delete originals
   stego unlock [-k KEY] [-o DIR] [-rm] [-force] [-passphrase-file F] PATH...
                                                 decrypt .age files

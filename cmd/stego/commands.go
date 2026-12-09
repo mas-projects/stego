@@ -67,10 +67,11 @@ func cmdLock(args []string) error {
 	keep := f.Bool("keep", false, "keep the original files (do not delete)")
 	dry := f.Bool("n", false, "dry run: only list what would be encrypted")
 	noPad := f.Bool("no-pad", false, "no padding: the .age size reveals the exact file size")
+	names := f.Bool("names", false, "keep the original name (contratto.pdf.age): names become visible")
 	expect := f.String("expect", "", "refuse to encrypt unless the public key has this fingerprint (default $"+envExpect+")")
 	paths := parseArgs(f, args)
 	if len(paths) == 0 {
-		return errors.New("no path given (usage: stego lock [-k PUB] [-keep] [-n] [-no-pad] [-expect FP] PATH...)")
+		return errors.New("no path given (usage: stego lock [-k PUB] [-keep] [-n] [-no-pad] [-names] [-expect FP] PATH...)")
 	}
 	if *dry {
 		ui.Banner("lock (dry run)")
@@ -100,25 +101,29 @@ func cmdLock(args []string) error {
 
 	failed, done := 0, 0
 	for _, target := range paths {
-		jobs, isDir, err := vault.CollectLockJobs(target, protected)
+		jobs, isDir, err := vault.CollectLockJobs(target, protected, *names)
 		if err != nil {
 			ui.FailLine(target, err)
 			failed++
 			continue
 		}
 		for _, j := range jobs {
+			shown := j.Rel // with -names, Rel is only the base name
+			if r, err := filepath.Rel(target, j.Src); err == nil && isDir {
+				shown = filepath.ToSlash(r)
+			}
 			if *dry {
-				fmt.Printf("%s %s\n", ui.G.Dry, ui.Safe(j.Rel))
+				fmt.Printf("%s %s\n", ui.G.Dry, ui.Safe(shown))
 				continue
 			}
-			out, err := vault.LockFile(j, rcpt, vault.LockOpts{Keep: *keep, NoPad: *noPad})
+			out, err := vault.LockFile(j, rcpt, vault.LockOpts{Keep: *keep, NoPad: *noPad, Names: *names})
 			if err != nil {
-				ui.FailLine(j.Rel, err)
+				ui.FailLine(shown, err)
 				failed++
 				continue
 			}
 			done++
-			ui.OKLine(ui.G.Lock, j.Rel, filepath.Base(out))
+			ui.OKLine(ui.G.Lock, shown, filepath.Base(out))
 		}
 		if isDir && !*dry && !*keep {
 			vault.RemoveEmptyDirs(target)

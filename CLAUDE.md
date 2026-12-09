@@ -15,7 +15,7 @@ PATH=<dir with stego, age, age-plugin-batchpass>:$PATH scripts/recovery-test.sh
 
 CI (`.github/workflows/ci.yml`, actions pinned by SHA, Dependabot weekly): tests with `-race` on Linux/macOS/Windows; lint job (gofmt, `go mod tidy -diff`, bidi characters, `GOOS=windows go vet`, staticcheck, govulncheck, gosec with G304 excluded, cross-build of every release target); 60 s fuzz; recovery with the age CLI v1.3.0 (minimum promised in README) and GNU tar. Tool versions are pinned in the workflow `env`. Deliberate lint exceptions are annotated in code (`//lint:ignore`, `#nosec <rule> -- reason`).
 
-Module: `github.com/mas-projects/stego`. Version: `version` variable in `cmd/stego/main.go` (currently 0.3.1) = the last release on `main`; bump it in the PR that closes a milestone. Release builds set it from the tag (`-X main.version`).
+Module: `github.com/mas-projects/stego`. Version: `version` variable in `cmd/stego/main.go` (currently 0.4.0) = the last release on `main`; bump it in the PR that closes a milestone. Release builds set it from the tag (`-X main.version`).
 
 Minimum Go: 1.26 (required by `golang.org/x/crypto`); `toolchain go1.27.4` in go.mod so builds embed a patched standard library. `go.sum` is committed: never build without it.
 
@@ -37,6 +37,7 @@ Minimum Go: 1.26 (required by `golang.org/x/crypto`); `toolchain go1.27.4` in go
 - Every temp file goes through `newTempFile` (internal/vault) (registered for interrupt cleanup; unlock temp files hold plaintext).
 - lock never follows or deletes a swapped path (Lstat + `os.SameFile` before open and before delete; test hooks `testHookBeforeOpen` / `testHookBeforeRemove`).
 - Private key: scrypt work factor 2^20 (~1 GiB, ~3 s to open; decided in stego-dev#8). Tests lower it in `TestMain` (cmd/stego).
+- Random output names by default; `lock -names` (opt-in, #7) keeps them, writes each `.age` next to its original, and never replaces an existing file (O_EXCL placeholder, then rename over it).
 - Padding on by default (decided in stego-dev#14); restored permissions masked to 0755; stored names ending in `.age` or starting with `.stego-tmp-` refused.
 - No passphrase in environment variables: terminal or `-passphrase-file` only; every keygen source is validated.
 - Security fixes come with a regression test and a mutation check (remove the safeguard, the test must fail).

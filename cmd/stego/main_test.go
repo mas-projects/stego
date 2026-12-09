@@ -495,3 +495,53 @@ func TestOutputLayout(t *testing.T) {
 		}
 	}
 }
+
+// lock -names keeps names and the folder layout; unlock restores every file
+// in place. Without -names the output names stay random (issue #7).
+func TestLockNames(t *testing.T) {
+	id, pub := testutil.TestKeys(t)
+	key := testutil.WriteTestKey(t, id, "test passphrase")
+	pf := testutil.WritePassFile(t, "test passphrase\n")
+	dir := t.TempDir()
+	files := map[string]string{"a.txt": "root", "sub/a.txt": "same name", "sub/b.txt": "other"}
+	for rel, body := range files {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		testutil.WriteFile(t, p, []byte(body), 0o600, time.Now())
+	}
+
+	var err error
+	out := testutil.CaptureOutput(t, func() { err = cmdLock([]string{"-k", pub, "-names", dir}) })
+	if err != nil {
+		t.Fatalf("lock: %v\n%s", err, out)
+	}
+	for rel := range files {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if _, err := os.Stat(p + ".age"); err != nil {
+			t.Errorf("%s.age missing", rel)
+		}
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("%s not deleted", rel)
+		}
+	}
+
+	out = testutil.CaptureOutput(t, func() { err = cmdUnlock([]string{"-k", key, "-passphrase-file", pf, "-rm", dir}) })
+	if err != nil {
+		t.Fatalf("unlock: %v\n%s", err, out)
+	}
+	for rel, body := range files {
+		if got := string(testutil.MustRead(t, filepath.Join(dir, filepath.FromSlash(rel)))); got != body {
+			t.Errorf("%s: got %q, want %q", rel, got, body)
+		}
+	}
+
+	testutil.CaptureOutput(t, func() { err = cmdLock([]string{"-k", pub, filepath.Join(dir, "a.txt")}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.txt.age")); err == nil {
+		t.Error("name kept without -names")
+	}
+}

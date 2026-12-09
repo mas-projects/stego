@@ -37,7 +37,9 @@ func skipForLock(path string, protected map[string]bool) (bool, string) {
 	return false, ""
 }
 
-func CollectLockJobs(target string, protected map[string]bool) ([]Job, bool, error) {
+// CollectLockJobs lists the files to encrypt under target. With names, each
+// .age file goes next to its original; otherwise all go flat into target.
+func CollectLockJobs(target string, protected map[string]bool, names bool) ([]Job, bool, error) {
 	fi, err := os.Lstat(target)
 	if err != nil {
 		return nil, false, err
@@ -81,6 +83,12 @@ func CollectLockJobs(target string, protected map[string]bool) ([]Job, bool, err
 		if err != nil {
 			return err
 		}
+		if names {
+			// Names are visible anyway: keep the folder layout, so equal
+			// names in different sub-folders do not collide.
+			jobs = append(jobs, Job{Src: p, Dir: filepath.Dir(p), Rel: filepath.Base(p)})
+			return nil
+		}
 		// All .age files go flat into the root folder: sub-folder names
 		// would otherwise leak; the original path is stored encrypted.
 		jobs = append(jobs, Job{Src: p, Dir: target, Rel: filepath.ToSlash(rel)})
@@ -111,6 +119,7 @@ var (
 type LockOpts struct {
 	Keep  bool // keep the original
 	NoPad bool // no Padmé padding
+	Names bool // name the .age file after the original instead of at random
 }
 
 func LockFile(j Job, rcpt age.Recipient, opts LockOpts) (string, error) {
@@ -143,11 +152,28 @@ func LockFile(j Job, rcpt age.Recipient, opts LockOpts) (string, error) {
 		}
 	}
 
-	name, err := randomName()
+	name := filepath.Base(j.Src) + Ext
+	if !opts.Names {
+		if name, err = randomName(); err != nil {
+			return "", err
+		}
+	}
+	final := filepath.Join(j.Dir, name)
+	// Reserve the output name: O_EXCL never replaces an existing file, nor
+	// one whose name differs only in case on a case-insensitive filesystem.
+	// The encrypted temp file is later renamed over this empty placeholder.
+	pf, err := os.OpenFile(final, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return "", fmt.Errorf("%s already exists: not overwritten", name)
+	}
 	if err != nil {
 		return "", err
 	}
-	final := filepath.Join(j.Dir, name)
+	slot := newTempFile(pf, final, os.Remove)
+	defer slot.Done()
+	if err := slot.Close(); err != nil {
+		return "", err
+	}
 
 	f, err := os.CreateTemp(j.Dir, TmpPrefix+"*")
 	if err != nil {
@@ -206,13 +232,11 @@ func LockFile(j Job, rcpt age.Recipient, opts LockOpts) (string, error) {
 	if err := verifyHash(tmp.path, h.Sum(nil)); err != nil {
 		return "", err
 	}
-	if _, err := os.Lstat(final); err == nil {
-		return "", errors.New("output name collision, retry")
-	}
 	if err := os.Rename(tmp.path, final); err != nil {
 		return "", err
 	}
 	tmp.Keep()
+	slot.Keep()
 	syncDir(j.Dir)
 
 	if opts.Keep {
